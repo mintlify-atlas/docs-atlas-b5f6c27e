@@ -1,0 +1,105 @@
+{
+  "projectType": "api-service",
+  "projectName": "WhatsApp Clone Backend",
+  "projectDescription": "A real-time messaging API built with Spring Boot 3, featuring OAuth2 authentication, file sharing, and hexagonal architecture.",
+  "theme": "aspen",
+  "primaryColor": "#040404",
+  "lightColor": "#b95676",
+  "darkColor": "#aeae95",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "prerequisites"
+            ]
+          },
+          {
+            "group": "Architecture",
+            "pages": [
+              "architecture/overview",
+              "architecture/hexagonal",
+              "architecture/domain-model"
+            ]
+          },
+          {
+            "group": "Authentication",
+            "pages": [
+              "authentication/overview",
+              "authentication/keycloak-setup",
+              "authentication/oauth2"
+            ]
+          },
+          {
+            "group": "Guides",
+            "pages": [
+              "guides/database-setup",
+              "guides/docker-deployment",
+              "guides/file-uploads"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "Endpoints",
+            "pages": [
+              "api/overview",
+              "api/authentication"
+            ]
+          },
+          {
+            "group": "Users",
+            "pages": [
+              "api/users/get-authenticated-user",
+              "api/users/search-users",
+              "api/users/get-last-seen"
+            ]
+          },
+          {
+            "group": "Conversations",
+            "pages": [
+              "api/conversations/list-conversations",
+              "api/conversations/create-conversation",
+              "api/conversations/get-conversation",
+              "api/conversations/delete-conversation",
+              "api/conversations/mark-as-read"
+            ]
+          },
+          {
+            "group": "Messages",
+            "pages": [
+              "api/messages/send-message"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Real-time messaging with file sharing support",
+    "OAuth2 authentication via Keycloak",
+    "RESTful API with comprehensive user and conversation management",
+    "Hexagonal architecture with domain-driven design",
+    "PostgreSQL database with Liquibase migrations",
+    "Support for images, videos, and document uploads up to 100MB"
+  ],
+  "publicApiSurface": [
+    "GET /api/users/get-authenticated-user",
+    "GET /api/users/search",
+    "GET /api/users/get-last-seen",
+    "GET /api/conversations",
+    "POST /api/conversations",
+    "DELETE /api/conversations",
+    "GET /api/conversations/get-one-by-public-id",
+    "POST /api/conversations/mark-as-read",
+    "POST /api/messages/send"
+  ]
+}
