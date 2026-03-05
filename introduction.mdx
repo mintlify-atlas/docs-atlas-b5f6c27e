@@ -1,0 +1,78 @@
+---
+title: "Introduction"
+description: "A modern, real-time messaging backend API built with Spring Boot 3"
+---
+
+## Welcome to WhatsApp Clone Backend
+
+The WhatsApp Clone Backend is a production-ready REST API built with Spring Boot 3 that provides real-time messaging capabilities, conversation management, and secure file sharing. This backend service demonstrates modern Java development practices with hexagonal architecture and OAuth2 authentication.
+
+## What is WhatsApp Clone Backend?
+
+This API serves as the backend for a full-featured messaging application similar to WhatsApp. Built with **Spring Boot 3.3.0** and **Java 21**, it leverages cutting-edge Java features including virtual threads for improved performance and scalability.
+
+The backend is designed for developers who want to:
+- Build real-time messaging applications
+- Implement secure authentication and authorization
+- Learn hexagonal architecture patterns in Spring Boot
+- Create scalable microservices with modern Java
+
+## Key Capabilities
+
+<CardGroup cols={2}>
+  <Card title="Real-time Messaging" icon="comments">
+    Send and receive messages instantly with support for text, images, videos, and documents
+  </Card>
+  
+  <Card title="Conversation Management" icon="users">
+    Create, manage, and delete conversations with pagination support and read status tracking
+  </Card>
+  
+  <Card title="Secure File Sharing" icon="file-arrow-up">
+    Upload and share files up to 100MB including images, videos, and documents with multipart support
+  </Card>
+  
+  <Card title="OAuth2 Authentication" icon="lock">
+    Enterprise-grade security with Keycloak integration for authentication, authorization, and role management
+  </Card>
+</CardGroup>
+
+## Architecture Highlights
+
+The backend is built following **hexagonal architecture** (ports and adapters pattern), which provides:
+- Clear separation between business logic and infrastructure
+- Easy testing and maintainability
+- Flexibility to swap implementations without affecting core domain logic
+
+## Technology Stack
+
+- **Spring Boot 3.3.0** - Modern Java framework with virtual threads support
+- **Java 21** - Latest LTS version with enhanced performance
+- **PostgreSQL** - Reliable relational database
+- **Keycloak** - OAuth2/OpenID Connect authentication server
+- **Liquibase** - Database migration management
+- **Maven** - Dependency management and build tool
+
+## Get Started
+
+<CardGroup cols={3}>
+  <Card title="Quick Start" icon="rocket" href="/quickstart">
+    Get up and running in minutes with our step-by-step guide
+  </Card>
+  
+  <Card title="API Reference" icon="code" href="/api/overview">
+    Explore the complete API documentation
+  </Card>
+  
+  <Card title="Architecture" icon="diagram-project" href="/architecture/overview">
+    Learn about the hexagonal architecture design
+  </Card>
+</CardGroup>
+
+## Frontend Integration
+
+This backend is designed to work with the [Angular 18 Frontend](https://github.com/C0de-cake/whatsapp-clone-frontend) that provides a modern, responsive user interface with Bootstrap styling.
+
+## Learning Resources
+
+Watch the complete [video tutorial](https://youtu.be/Ot7QE_gzhtA) that walks through building this full-stack application from scratch.

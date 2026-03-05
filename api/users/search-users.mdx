@@ -1,0 +1,107 @@
+---
+title: "Search Users"
+description: "Search for users by query string with pagination support"
+---
+
+## Endpoint
+
+<ParamField path="method" type="string" default="GET">
+  GET
+</ParamField>
+
+<ParamField path="endpoint" type="string">
+  /api/users/search
+</ParamField>
+
+## Description
+
+Searches for users in the system based on a query string. Returns a paginated list of users matching the search criteria.
+
+## Query Parameters
+
+<ParamField query="query" type="string" required>
+  Search query string to match against user fields (e.g., name, email)
+</ParamField>
+
+<ParamField query="page" type="integer" default="0">
+  Page number for pagination (zero-based)
+</ParamField>
+
+<ParamField query="size" type="integer" default="20">
+  Number of results per page
+</ParamField>
+
+<ParamField query="sort" type="string">
+  Sorting criteria in the format: property(,asc|desc). Example: `firstName,asc`
+</ParamField>
+
+## Authentication
+
+This endpoint requires JWT authentication.
+
+## Response
+
+Returns an array of `RestSearchUser` objects matching the search query.
+
+<ResponseField name="lastName" type="string">
+  User's last name
+</ResponseField>
+
+<ResponseField name="firstName" type="string">
+  User's first name
+</ResponseField>
+
+<ResponseField name="email" type="string">
+  User's email address
+</ResponseField>
+
+<ResponseField name="publicId" type="UUID">
+  Unique public identifier for the user
+</ResponseField>
+
+<ResponseField name="imageUrl" type="string">
+  URL to the user's profile image (optional)
+</ResponseField>
+
+## Example Request
+
+### Basic Search
+
+```bash
+curl -X GET "http://localhost:8080/api/users/search?query=john" \
+  -H "Authorization: Bearer YOUR_JWT_TOKEN" \
+  -H "Content-Type: application/json"
+```
+
+### Search with Pagination
+
+```bash
+curl -X GET "http://localhost:8080/api/users/search?query=john&page=0&size=10&sort=firstName,asc" \
+  -H "Authorization: Bearer YOUR_JWT_TOKEN" \
+  -H "Content-Type: application/json"
+```
+
+## Example Response
+
+```json
+[
+  {
+    "lastName": "Doe",
+    "firstName": "John",
+    "email": "john.doe@example.com",
+    "publicId": "123e4567-e89b-12d3-a456-426614174000",
+    "imageUrl": "https://example.com/images/john.jpg"
+  },
+  {
+    "lastName": "Smith",
+    "firstName": "Johnny",
+    "email": "johnny.smith@example.com",
+    "publicId": "987e6543-e21b-12d3-a456-426614174999",
+    "imageUrl": null
+  }
+]
+```
+
+## Implementation Details
+
+This endpoint is implemented in `UsersResource.java:40-46` and uses Spring's `Pageable` interface for pagination support. The search is performed by the `UsersApplicationService`.

@@ -1,0 +1,595 @@
+---
+title: "Domain Model"
+description: "Comprehensive guide to the core domain entities, value objects, and business logic in the messaging domain"
+---
+
+## Domain Structure
+
+The messaging domain is organized into two main sub-domains:
+
+<CardGroup cols={2}>
+  <Card title="Message Domain" icon="message">
+    Handles conversations, messages, and message content
+  </Card>
+  
+  <Card title="User Domain" icon="user">
+    Manages users, authentication, and authorization
+  </Card>
+</CardGroup>
+
+```
+messaging/domain/
+├── message/
+│   ├── aggregate/          # Core entities
+│   ├── repository/         # Repository ports
+│   ├── service/            # Domain services
+│   └── vo/                 # Value objects
+└── user/
+    ├── aggregate/          # Core entities
+    ├── repository/         # Repository ports
+    ├── service/            # Domain services
+    └── vo/                 # Value objects
+```
+
+## Message Domain
+
+### Core Aggregates
+
+#### Conversation Aggregate
+
+The `Conversation` aggregate represents a chat conversation between multiple users:
+
+```java
+@Builder
+public class Conversation {
+
+    private final Set<Message> messages;
+    private final Set<User> members;
+    private final ConversationPublicId conversationPublicId;
+    private final ConversationName conversationName;
+    private Long dbId;
+
+    public Conversation(Set<Message> messages, Set<User> members, 
+                       ConversationPublicId conversationPublicId, 
+                       ConversationName conversationName, Long dbId) {
+        assertMandatoryFields(members, conversationName);
+        this.messages = messages;
+        this.members = members;
+        this.conversationPublicId = conversationPublicId;
+        this.conversationName = conversationName;
+        this.dbId = dbId;
+    }
+
+    private void assertMandatoryFields(Set<User> users, ConversationName name) {
+        Assert.notNull("users", users);
+        Assert.notNull("name", name);
+    }
+    
+    // ... getters
+}
+```
+
+<Accordion title="Conversation Fields Explained">
+- **messages**: All messages in this conversation
+- **members**: Users who are part of the conversation
+- **conversationPublicId**: UUID for external reference
+- **conversationName**: Name of the conversation (e.g., "Team Chat")
+- **dbId**: Internal database ID (nullable for new entities)
+</Accordion>
+
+#### Message Aggregate
+
+The `Message` aggregate represents a single message in a conversation:
+
+```java
+@Builder
+public class Message {
+
+    private final MessageSentTime sentTime;
+    private final MessageContent content;
+    private final MessageSendState sendState;
+    private final MessagePublicId publicId;
+    private final UserPublicId sender;
+    private final ConversationPublicId conversationId;
+
+    public Message(MessageSentTime sentTime, MessageContent content,
+                   MessageSendState sendState, MessagePublicId publicId,
+                   UserPublicId sender, ConversationPublicId conversationId) {
+        assertMandatoryFields(sentTime, content, sendState, publicId, sender, conversationId);
+        this.sentTime = sentTime;
+        this.content = content;
+        this.sendState = sendState;
+        this.publicId = publicId;
+        this.sender = sender;
+        this.conversationId = conversationId;
+    }
+
+    private void assertMandatoryFields(MessageSentTime sentTime,
+                                       MessageContent content,
+                                       MessageSendState state,
+                                       MessagePublicId publicId,
+                                       UserPublicId sender,
+                                       ConversationPublicId conversationId) {
+        Assert.notNull("sentTime", sentTime);
+        Assert.notNull("content", content);
+        Assert.notNull("state", state);
+        Assert.notNull("publicId", publicId);
+        Assert.notNull("sender", sender);
+        Assert.notNull("conversationId", conversationId);
+    }
+    
+    // ... getters
+}
+```
+
+<Note>
+**Immutability**: Notice all fields are `final` - domain entities are immutable. This ensures thread-safety and prevents accidental state changes.
+</Note>
+
+### Value Objects
+
+Value objects are immutable objects defined by their values, not their identity.
+
+#### MessageContent
+
+Represents the content of a message:
+
+```java
+@Builder
+public record MessageContent(String text,
+                             MessageType type,
+                             MessageMediaContent media) {
+}
+```
+
+<Info>
+**Java Records**: The project uses Java records for value objects - they provide:
+- Automatic immutability
+- Built-in equals/hashCode based on values
+- Concise syntax
+- Clear intent
+</Info>
+
+#### MessageType
+
+Enum defining the type of message:
+
+```java
+public enum MessageType {
+    AUDIO, VIDEO, PICTURE, TEXT
+}
+```
+
+#### Other Message Value Objects
+
+<CardGroup cols={2}>
+  <Card title="MessagePublicId">
+    UUID identifier for external reference
+  </Card>
+  
+  <Card title="MessageSentTime">
+    Timestamp when message was sent
+  </Card>
+  
+  <Card title="MessageSendState">
+    Status: SENT, DELIVERED, READ
+  </Card>
+  
+  <Card title="MessageMediaContent">
+    Binary content for media messages
+  </Card>
+  
+  <Card title="ConversationPublicId">
+    UUID identifier for conversations
+  </Card>
+  
+  <Card title="ConversationName">
+    Display name of the conversation
+  </Card>
+</CardGroup>
+
+### Domain Services
+
+Domain services contain business logic that doesn't naturally fit within an entity.
+
+#### ConversationCreator
+
+Service responsible for creating new conversations:
+
+```java
+public class ConversationCreator {
+
+    private final ConversationRepository conversationRepository;
+    private final UserReader userReader;
+
+    public ConversationCreator(ConversationRepository conversationRepository, 
+                              UserReader userReader) {
+        this.conversationRepository = conversationRepository;
+        this.userReader = userReader;
+    }
+
+    public State<Conversation, String> create(ConversationToCreate newConversation, 
+                                             User authenticatedUser) {
+        // Add authenticated user to members
+        newConversation.getMembers().add(authenticatedUser.getUserPublicId());
+        
+        // Fetch full user objects
+        List<User> members = userReader.getUsersByPublicId(newConversation.getMembers());
+        List<UserPublicId> membersUuids = members.stream()
+            .map(User::getUserPublicId)
+            .toList();
+        
+        // Check if conversation already exists
+        Optional<Conversation> conversationAlreadyPresent = 
+            conversationRepository.getConversationByUserPublicIds(membersUuids);
+        
+        State<Conversation, String> stateResult;
+        if (conversationAlreadyPresent.isEmpty()) {
+            Conversation newConversationSaved = conversationRepository.save(newConversation, members);
+            stateResult = State.<Conversation, String>builder().forSuccess(newConversationSaved);
+        } else {
+            stateResult = State.<Conversation, String>builder()
+                .forError("This conversation already exists");
+        }
+        return stateResult;
+    }
+}
+```
+
+<Tip>
+**Business Rule**: Notice the domain service enforces the rule that duplicate conversations (same member set) cannot exist.
+</Tip>
+
+#### Other Message Domain Services
+
+<Accordion title="Available Domain Services">
+- **ConversationCreator**: Creates new conversations with validation
+- **ConversationDeleter**: Handles conversation deletion logic
+- **ConversationReader**: Retrieves conversations with filtering
+- **ConversationViewed**: Marks conversations as read
+- **MessageCreator**: Creates and validates new messages
+- **MessageChangeNotifier**: Notifies about message changes (port)
+</Accordion>
+
+### Repository Ports
+
+Repository interfaces define what the domain needs from persistence:
+
+```java
+public interface ConversationRepository {
+
+    Conversation save(ConversationToCreate conversation, List<User> members);
+
+    Optional<Conversation> get(ConversationPublicId conversationPublicId);
+
+    Page<Conversation> getConversationByUserPublicId(UserPublicId publicId, Pageable pageable);
+
+    int deleteByPublicId(UserPublicId userPublicId, ConversationPublicId conversationPublicId);
+
+    Optional<Conversation> getConversationByUsersPublicIdAndPublicId(
+        UserPublicId userPublicId, 
+        ConversationPublicId conversationPublicId
+    );
+
+    Optional<Conversation> getConversationByUserPublicIds(List<UserPublicId> publicIds);
+
+    Optional<Conversation> getOneByPublicId(ConversationPublicId conversationPublicId);
+}
+```
+
+```java
+public interface MessageRepository {
+    
+    Message save(Message message, User sender, Conversation conversation);
+    
+    int updateMessageSendState(ConversationPublicId conversationPublicId, 
+                               UserPublicId userPublicId, 
+                               MessageSendState state);
+    
+    Page<Message> findMessageToUpdateSendState(ConversationPublicId conversationPublicId, 
+                                                UserPublicId userPublicId, 
+                                                Pageable pageable);
+}
+```
+
+## User Domain
+
+### User Aggregate
+
+The `User` aggregate represents a system user:
+
+```java
+@Builder
+public class User {
+
+    private UserLastName lastName;
+    private UserFirstname firstname;
+    private UserEmail email;
+    private UserPublicId userPublicId;
+    private UserImageUrl imageUrl;
+    private Instant lastModifiedDate;
+    private Instant createdDate;
+    private Instant lastSeen;
+    private Set<Authority> authorities;
+    private Long dbId;
+
+    public User(UserLastName lastName, UserFirstname firstname, UserEmail email,
+                UserPublicId userPublicId, UserImageUrl imageUrl, 
+                Instant lastModifiedDate, Instant createdDate, Instant lastSeen, 
+                Set<Authority> authorities, Long dbId) {
+        assertMandatoryFields(lastName, firstname, email, authorities);
+        this.lastName = lastName;
+        this.firstname = firstname;
+        this.email = email;
+        this.userPublicId = userPublicId;
+        this.imageUrl = imageUrl;
+        this.lastModifiedDate = lastModifiedDate;
+        this.createdDate = createdDate;
+        this.lastSeen = lastSeen;
+        this.authorities = authorities;
+        this.dbId = dbId;
+    }
+
+    private void assertMandatoryFields(UserLastName lastName,
+                                       UserFirstname firstname,
+                                       UserEmail email,
+                                       Set<Authority> authorities) {
+        Assert.notNull("lastName", lastName);
+        Assert.notNull("firstname", firstname);
+        Assert.notNull("email", email);
+        Assert.notNull("authorities", authorities);
+    }
+
+    public void updateFromUser(User user) {
+        this.email = user.email;
+        this.lastName = user.lastName;
+        this.firstname = user.firstname;
+        this.imageUrl = user.imageUrl;
+    }
+
+    public static User fromTokenAttributes(Map<String, Object> attributes, 
+                                          List<String> rolesFromAccessToken) {
+        UserBuilder userBuilder = UserBuilder.user();
+
+        String sub = String.valueOf(attributes.get("sub"));
+        String username = null;
+
+        if (attributes.containsKey("preferred_username")) {
+            username = attributes.get("preferred_username").toString().toLowerCase();
+        }
+
+        if (attributes.containsKey("given_name")) {
+            userBuilder.firstname(new UserFirstname(attributes.get("given_name").toString()));
+        } else if (attributes.containsKey("nickname")) {
+            userBuilder.firstname(new UserFirstname(attributes.get("nickname").toString()));
+        }
+
+        if (attributes.containsKey("family_name")) {
+            userBuilder.lastName(new UserLastName(attributes.get("family_name").toString()));
+        }
+
+        if (attributes.containsKey("email")) {
+            userBuilder.email(new UserEmail(attributes.get("email").toString()));
+        } else if (sub.contains("|") && (username != null && username.contains("@"))) {
+            userBuilder.email(new UserEmail(username));
+        } else {
+            userBuilder.email(new UserEmail(sub));
+        }
+
+        if (attributes.containsKey("image_url")) {
+            userBuilder.imageUrl(new UserImageUrl(attributes.get("image_url").toString()));
+        }
+
+        Set<Authority> authorities = rolesFromAccessToken
+                .stream()
+                .map(authority -> AuthorityBuilder.authority()
+                    .name(new AuthorityName(authority))
+                    .build())
+                .collect(Collectors.toSet());
+
+        userBuilder.authorities(authorities);
+
+        return userBuilder.build();
+    }
+
+    public void initFieldForSignup() {
+        this.lastSeen = Instant.now();
+    }
+    
+    // ... getters
+}
+```
+
+<Note>
+**Factory Method**: `fromTokenAttributes()` is a factory method that creates a `User` from JWT token claims, handling various OAuth2 providers.
+</Note>
+
+### Authority Aggregate
+
+Represents user roles and permissions:
+
+```java
+@Builder
+public class Authority {
+    private AuthorityName name;
+    // ... implementation
+}
+```
+
+### User Value Objects
+
+<CardGroup cols={3}>
+  <Card title="UserPublicId">
+    UUID for external reference
+  </Card>
+  
+  <Card title="UserEmail">
+    Email address (unique identifier)
+  </Card>
+  
+  <Card title="UserFirstname">
+    User's first name
+  </Card>
+  
+  <Card title="UserLastName">
+    User's last name
+  </Card>
+  
+  <Card title="UserImageUrl">
+    Profile image URL
+  </Card>
+  
+  <Card title="AuthorityName">
+    Role name (ROLE_USER, ROLE_ADMIN)
+  </Card>
+</CardGroup>
+
+### User Domain Services
+
+<Accordion title="User Domain Services">
+- **UserReader**: Retrieves users by various criteria
+- **UserSynchronizer**: Syncs users from OAuth2 provider
+- **UserPresence**: Manages online/offline status
+</Accordion>
+
+### User Repository Port
+
+```java
+public interface UserRepository {
+    
+    void save(User user);
+    
+    Optional<User> getOneByEmail(UserEmail userEmail);
+    
+    List<User> getByPublicIds(List<UserPublicId> publicIds);
+    
+    Optional<User> get(UserPublicId userPublicId);
+    
+    Page<User> search(Pageable pageable, String query);
+    
+    void updateLastSeenByPublicId(UserPublicId userPublicId, Instant lastSeen);
+}
+```
+
+## Domain Relationships
+
+```mermaid
+graph LR
+    U[User] -->|has many| A[Authority]
+    U -->|member of| C[Conversation]
+    U -->|sends| M[Message]
+    C -->|contains| M
+    M -->|has| MC[MessageContent]
+    MC -->|type| MT[MessageType]
+```
+
+<Info>
+**Key Relationships:**
+- A User can be a member of many Conversations
+- A Conversation contains many Messages
+- A Message belongs to one Conversation and one User (sender)
+- Each Message has MessageContent with a MessageType
+- A User has multiple Authorities (roles)
+</Info>
+
+## Builder Pattern
+
+The project uses Jilt for automatic builder generation:
+
+```java
+@Builder  // Jilt annotation
+public class Conversation {
+    // ...
+}
+
+// Usage:
+Conversation conversation = ConversationBuilder.conversation()
+    .conversationPublicId(new ConversationPublicId(uuid))
+    .conversationName(new ConversationName("Team Chat"))
+    .members(memberSet)
+    .messages(messageSet)
+    .build();
+```
+
+<Tip>
+**Why Builders?** 
+- Clean, readable object construction
+- Handles complex objects with many fields
+- Type-safe (compile-time checking)
+- Auto-generated, no boilerplate
+</Tip>
+
+## Domain Validation
+
+Validation happens at construction time:
+
+```java
+private void assertMandatoryFields(MessageSentTime sentTime,
+                                   MessageContent content,
+                                   MessageSendState state,
+                                   MessagePublicId publicId,
+                                   UserPublicId sender,
+                                   ConversationPublicId conversationId) {
+    Assert.notNull("sentTime", sentTime);
+    Assert.notNull("content", content);
+    Assert.notNull("state", state);
+    Assert.notNull("publicId", publicId);
+    Assert.notNull("sender", sender);
+    Assert.notNull("conversationId", conversationId);
+}
+```
+
+<Note>
+Domain objects are **always valid**. Invalid states are prevented at construction time, making bugs impossible.
+</Note>
+
+## Aggregate Collections
+
+The project also defines collection wrappers:
+
+- `Conversations` - Collection of Conversation aggregates
+- `Messages` - Collection of Message aggregates
+
+These provide type-safe collections with domain-specific operations.
+
+## Summary
+
+<CardGroup cols={2}>
+  <Card title="Message Domain" icon="message">
+    - Conversation & Message aggregates
+    - Rich value objects for type safety
+    - Domain services for business logic
+    - Repository ports for persistence
+  </Card>
+  
+  <Card title="User Domain" icon="user">
+    - User & Authority aggregates
+    - OAuth2 integration via factory methods
+    - Presence and synchronization services
+    - User search and management
+  </Card>
+</CardGroup>
+
+## Best Practices Applied
+
+<Steps>
+  <Step title="Immutability">
+    All domain objects use final fields and Java records
+  </Step>
+  
+  <Step title="Encapsulation">
+    Business rules enforced within aggregates
+  </Step>
+  
+  <Step title="Validation">
+    Invalid states prevented at construction
+  </Step>
+  
+  <Step title="Type Safety">
+    Value objects instead of primitive types
+  </Step>
+  
+  <Step title="Expressiveness">
+    Builder pattern for readable code
+  </Step>
+</Steps>

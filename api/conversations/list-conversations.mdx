@@ -1,0 +1,122 @@
+---
+title: "List Conversations"
+description: "Retrieve all conversations for the authenticated user with pagination support"
+---
+
+## Endpoint
+
+```http
+GET /api/conversations
+```
+
+Retrieve a paginated list of all conversations for the currently authenticated user. Returns conversations ordered by most recent activity.
+
+## Query Parameters
+
+<ParamField query="page" type="integer" default="0">
+  Page number for pagination (zero-based index)
+</ParamField>
+
+<ParamField query="size" type="integer" default="20">
+  Number of conversations per page
+</ParamField>
+
+<ParamField query="sort" type="string" optional>
+  Sort criteria in the format: `property,direction` (e.g., `lastMessageDate,desc`)
+</ParamField>
+
+## Response
+
+Returns an array of conversation objects.
+
+<ResponseField name="conversations" type="array">
+  <ResponseField name="publicId" type="UUID">
+    Unique identifier for the conversation
+  </ResponseField>
+
+  <ResponseField name="name" type="string">
+    Display name of the conversation
+  </ResponseField>
+
+  <ResponseField name="members" type="array">
+    List of users participating in the conversation
+    <ResponseField name="publicId" type="UUID">
+      User's unique identifier
+    </ResponseField>
+    <ResponseField name="firstName" type="string">
+      User's first name
+    </ResponseField>
+    <ResponseField name="lastName" type="string">
+      User's last name
+    </ResponseField>
+    <ResponseField name="imageUrl" type="string" optional>
+      URL to user's profile image
+    </ResponseField>
+    <ResponseField name="lastSeen" type="timestamp">
+      ISO 8601 timestamp of user's last activity
+    </ResponseField>
+  </ResponseField>
+
+  <ResponseField name="messages" type="array">
+    List of messages in the conversation
+    <ResponseField name="publicId" type="UUID">
+      Message unique identifier
+    </ResponseField>
+    <ResponseField name="textContent" type="string">
+      Text content of the message
+    </ResponseField>
+    <ResponseField name="sendDate" type="timestamp">
+      ISO 8601 timestamp when message was sent
+    </ResponseField>
+    <ResponseField name="state" type="MessageSendState">
+      Message delivery state (SENT, DELIVERED, READ)
+    </ResponseField>
+    <ResponseField name="type" type="MessageType">
+      Message type (TEXT, IMAGE, VIDEO, AUDIO)
+    </ResponseField>
+    <ResponseField name="senderId" type="UUID">
+      Public ID of the user who sent the message
+    </ResponseField>
+    <ResponseField name="mediaContent" type="byte[]" optional>
+      Binary content for non-text messages
+    </ResponseField>
+    <ResponseField name="mimeType" type="string" optional>
+      MIME type of media content
+    </ResponseField>
+  </ResponseField>
+</ResponseField>
+
+<ResponseExample>
+```json
+[
+  {
+    "publicId": "123e4567-e89b-12d3-a456-426614174000",
+    "name": "Project Team",
+    "members": [
+      {
+        "publicId": "987f6543-e21a-43d2-b789-123456789abc",
+        "firstName": "John",
+        "lastName": "Doe",
+        "imageUrl": "https://example.com/avatar.jpg",
+        "lastSeen": "2024-03-15T10:30:00Z"
+      }
+    ],
+    "messages": [
+      {
+        "publicId": "456e7890-e12b-34d5-a678-901234567def",
+        "textContent": "Hello team!",
+        "sendDate": "2024-03-15T09:00:00Z",
+        "state": "READ",
+        "type": "TEXT",
+        "conversationId": "123e4567-e89b-12d3-a456-426614174000",
+        "senderId": "987f6543-e21a-43d2-b789-123456789abc"
+      }
+    ]
+  }
+]
+```
+</ResponseExample>
+
+## Code Reference
+
+Implementation: `ConversationsResource.java:30`

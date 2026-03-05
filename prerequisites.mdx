@@ -1,0 +1,241 @@
+---
+title: "Prerequisites"
+description: "System requirements and setup for WhatsApp Clone Backend"
+---
+
+## System Requirements
+
+Before you begin setting up the WhatsApp Clone Backend, ensure your development environment meets the following requirements. These tools are essential for building, running, and developing the application.
+
+## Required Software
+
+### JDK 21
+
+<Card title="Java Development Kit 21" icon="java">
+  The application is built with Java 21, the latest Long-Term Support (LTS) release, which provides enhanced performance, virtual threads, and modern language features.
+</Card>
+
+**Why JDK 21?**
+- **Virtual Threads**: The application uses Spring Boot 3.3's virtual thread support for improved scalability and performance
+- **Pattern Matching**: Modern Java language features for cleaner code
+- **Performance**: Significant JVM improvements over previous versions
+- **Long-term Support**: Guaranteed updates and security patches
+
+**Installation:**
+
+Download and install Eclipse Temurin (formerly AdoptOpenJDK):
+
+👉 [Download JDK 21](https://adoptium.net/temurin/releases/)
+
+After installation, verify the version:
+
+```bash
+java -version
+```
+
+You should see output similar to:
+
+```
+openjdk version "21.0.x" ...
+```
+
+<Note>
+  Make sure `JAVA_HOME` environment variable is set correctly and points to your JDK 21 installation.
+</Note>
+
+### PostgreSQL
+
+<Card title="PostgreSQL Database" icon="database">
+  PostgreSQL is used as the primary relational database for storing conversations, messages, users, and application data.
+</Card>
+
+**Why PostgreSQL?**
+- **Reliability**: ACID-compliant transactions for data consistency
+- **Performance**: Efficient handling of concurrent connections
+- **JSON Support**: Native JSONB support for flexible data structures
+- **Full-text Search**: Built-in search capabilities for messages
+- **Spring Boot Integration**: Excellent support with Spring Data JPA
+
+**Installation:**
+
+👉 [Download PostgreSQL](https://www.postgresql.org/download/)
+
+Choose the version for your operating system (PostgreSQL 14 or higher recommended).
+
+**Post-installation Setup:**
+
+Create the required database and schema:
+
+```sql
+CREATE DATABASE whatsappclone;
+\c whatsappclone
+CREATE SCHEMA whatsappclone;
+```
+
+<Info>
+  The application uses Liquibase for database migrations, so you only need to create the database and schema. All tables and relationships will be created automatically when you first run the application.
+</Info>
+
+### Docker & Docker Compose
+
+<Card title="Docker Platform" icon="docker">
+  Docker is required for running Keycloak and optional PostgreSQL containers. It provides isolated, reproducible environments for these services.
+</Card>
+
+**Why Docker?**
+- **Keycloak**: Runs Keycloak OAuth2 server without manual installation
+- **Isolation**: Services run in containers without affecting your system
+- **Consistency**: Same environment across all developers
+- **Easy Cleanup**: Remove services without leaving traces
+- **Spring Boot Support**: Spring Boot 3 has built-in Docker Compose support
+
+**Installation:**
+
+👉 [Download Docker Desktop](https://docs.docker.com/engine/install/)
+
+Docker Desktop includes both Docker Engine and Docker Compose.
+
+After installation, verify Docker is running:
+
+```bash
+docker --version
+docker compose version
+```
+
+<Tip>
+  On Linux, you may need to add your user to the `docker` group to run Docker without sudo:
+  ```bash
+  sudo usermod -aG docker $USER
+  ```
+  Then log out and back in for changes to take effect.
+</Tip>
+
+### IDE (Integrated Development Environment)
+
+<Card title="Development Environment" icon="code">
+  While not strictly required, an IDE greatly improves development experience with code completion, debugging, and Spring Boot integration.
+</Card>
+
+**Recommended Options:**
+
+<CardGroup cols={2}>
+  <Card title="IntelliJ IDEA" icon="lightbulb" href="https://www.jetbrains.com/idea/download/">
+    Premium Java IDE with excellent Spring Boot support (Community or Ultimate edition)
+  </Card>
+  
+  <Card title="Visual Studio Code" icon="code" href="https://code.visualstudio.com/download">
+    Lightweight editor with Spring Boot Extension Pack available
+  </Card>
+</CardGroup>
+
+**IntelliJ IDEA** (Recommended):
+- Built-in Spring Boot support
+- Advanced refactoring tools
+- Database tools included (Ultimate edition)
+- Excellent Maven integration
+
+**Visual Studio Code**:
+- Free and lightweight
+- Install "Spring Boot Extension Pack" from the marketplace
+- Good for simpler projects or if you prefer a lighter IDE
+
+## Optional Tools
+
+### Maven (Optional)
+
+The project includes the Maven Wrapper (`mvnw`), so Maven installation is optional. However, if you prefer using a global Maven installation:
+
+👉 [Download Maven](https://maven.apache.org/download.cgi)
+
+Verify installation:
+
+```bash
+mvn -version
+```
+
+### API Testing Tools
+
+For testing API endpoints, consider installing:
+
+- **Postman**: GUI-based API testing tool
+- **Insomnia**: Lightweight alternative to Postman
+- **HTTPie**: Command-line HTTP client (user-friendly alternative to curl)
+
+## Verification Checklist
+
+Before proceeding to the Quick Start guide, verify all prerequisites:
+
+<Steps>
+  <Step title="Check Java Version">
+    ```bash
+    java -version
+    ```
+    Should show version 21.x.x
+  </Step>
+  
+  <Step title="Verify PostgreSQL">
+    ```bash
+    psql --version
+    ```
+    Should show PostgreSQL 14 or higher
+  </Step>
+  
+  <Step title="Confirm Docker">
+    ```bash
+    docker --version
+    docker compose version
+    ```
+    Both commands should return version information
+  </Step>
+  
+  <Step title="Test Docker">
+    ```bash
+    docker run hello-world
+    ```
+    Should download and run successfully
+  </Step>
+</Steps>
+
+## System Resources
+
+**Minimum Requirements:**
+- **RAM**: 4 GB (8 GB recommended)
+- **Disk Space**: 2 GB for dependencies and containers
+- **CPU**: Dual-core processor (quad-core recommended)
+
+**Recommended for Development:**
+- **RAM**: 16 GB for comfortable development with IDE, Docker, and database
+- **Disk Space**: 5 GB for comfortable development
+- **CPU**: Quad-core or better for faster builds and container performance
+
+<Warning>
+  Running Keycloak, PostgreSQL, the Spring Boot application, and an IDE simultaneously requires adequate RAM. With less than 8 GB, you may experience slowdowns.
+</Warning>
+
+## Platform-Specific Notes
+
+### Windows
+
+- Enable WSL2 (Windows Subsystem for Linux) for better Docker performance
+- Docker Desktop for Windows requires WSL2 backend
+- Use Git Bash or PowerShell for running shell commands
+
+### macOS
+
+- Docker Desktop for Mac includes all necessary components
+- Homebrew can be used to install PostgreSQL: `brew install postgresql@14`
+- Use Terminal or iTerm2 for command-line operations
+
+### Linux
+
+- Install Docker Engine and Docker Compose separately (not Desktop)
+- PostgreSQL available through package managers (`apt`, `yum`, `dnf`)
+- May need to configure PostgreSQL to start on boot
+
+## Next Steps
+
+Once you have all prerequisites installed and verified:
+
+<Card title="Quick Start Guide" icon="rocket" href="/quickstart">
+  Follow the step-by-step guide to get the application running
+</Card>

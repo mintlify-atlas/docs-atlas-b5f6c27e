@@ -1,0 +1,151 @@
+---
+title: "Authentication Overview"
+description: "Learn about the OAuth2 + Keycloak authentication system in WhatsApp Clone Backend"
+---
+
+The WhatsApp Clone Backend implements a robust authentication system using **OAuth2** with **Keycloak** as the identity provider. The application is configured as an OAuth2 resource server that validates JWT tokens issued by Keycloak.
+
+## Architecture
+
+The authentication system is built using Spring Security's OAuth2 resource server capabilities and follows a hexagonal architecture pattern:
+
+```
+shared/authentication/
+├── application/          # Application layer
+│   ├── AuthenticatedUser.java
+│   └── *Exception.java
+├── domain/              # Domain layer
+│   ├── Role.java
+│   ├── Roles.java
+│   └── Username.java
+└── infrastructure/      # Infrastructure layer
+    └── primary/
+        ├── SecurityConfiguration.java
+        └── KeycloakJwtAuthenticationConverter.java
+```
+
+## OAuth2 Resource Server
+
+The application is configured as an OAuth2 resource server, which means it:
+- Does not handle user login/registration directly
+- Validates JWT tokens issued by Keycloak
+- Extracts user information and roles from JWT claims
+- Protects API endpoints based on authentication status
+
+<Info>
+All endpoints under `/api/**` require authentication, while static assets under `assets/*` are publicly accessible.
+</Info>
+
+## JWT Token Validation
+
+When a request arrives with a JWT token:
+
+<Steps>
+  <Step title="Token Reception">
+    The client includes the JWT token in the `Authorization` header:
+    ```
+    Authorization: Bearer <jwt-token>
+    ```
+  </Step>
+  
+  <Step title="Token Validation">
+    Spring Security validates the token against the Keycloak issuer URI configured in `application.yml`:
+    ```yaml
+    spring:
+      security:
+        oauth2:
+          resourceserver:
+            jwt:
+              issuer-uri: http://localhost:9080/realms/whatsapp-clone
+    ```
+  </Step>
+  
+  <Step title="Claims Extraction">
+    The `KeycloakJwtAuthenticationConverter` extracts user roles from the JWT's `realm_access` claim and converts them to Spring Security authorities.
+  </Step>
+  
+  <Step title="Authentication Context">
+    The authenticated user information is stored in the Spring Security context and can be accessed throughout the application.
+  </Step>
+</Steps>
+
+## User Roles
+
+The system supports the following roles defined in `Role.java:13-16`:
+
+```java
+public enum Role {
+  ADMIN,
+  USER,
+  ANONYMOUS,
+  UNKNOWN;
+}
+```
+
+Roles are prefixed with `ROLE_` when stored in Keycloak and extracted from JWT tokens. For example, a user with admin privileges would have `ROLE_ADMIN` in their token's realm_access claims.
+
+## Authenticated User Utility
+
+The `AuthenticatedUser` class provides convenient methods to access authenticated user information anywhere in the application:
+
+```java
+// Get the authenticated user's username (email)
+Username username = AuthenticatedUser.username();
+
+// Get the authenticated user's roles
+Roles roles = AuthenticatedUser.roles();
+
+// Check if user has a specific role
+boolean isAdmin = roles.hasRole(Role.ADMIN);
+
+// Get all token attributes
+Map<String, Object> attributes = AuthenticatedUser.attributes();
+```
+
+<Note>
+The system uses the `email` claim from the JWT as the preferred username identifier (see `AuthenticatedUser.java:27`).
+</Note>
+
+## Security Configuration
+
+The core security configuration is defined in `SecurityConfiguration.java:16-26`:
+
+```java
+@Bean
+public SecurityFilterChain configure(HttpSecurity http) throws Exception {
+    http.authorizeHttpRequests(authorize ->
+                    authorize.requestMatchers(HttpMethod.GET, "assets/*").permitAll()
+                            .requestMatchers("/api/**").authenticated())
+            .csrf(AbstractHttpConfigurer::disable)
+            .oauth2ResourceServer(oauth2 ->
+                    oauth2.jwt(jwt ->
+                            jwt.jwtAuthenticationConverter(new KeycloakJwtAuthenticationConverter())));
+
+    return http.build();
+}
+```
+
+This configuration:
+- Permits public access to static assets
+- Requires authentication for all `/api/**` endpoints
+- Disables CSRF (suitable for stateless API authentication)
+- Configures OAuth2 JWT validation with custom claim conversion
+
+## Exception Handling
+
+The authentication layer defines specific exceptions for error scenarios:
+
+- `NotAuthenticatedUserException` - Thrown when attempting to access authenticated user info without being authenticated
+- `UnknownAuthenticationException` - Thrown when an unknown authentication scheme is encountered
+- `AuthenticationException` - Base exception for authentication-related errors
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Keycloak Setup" icon="key" href="/authentication/keycloak-setup">
+    Set up Keycloak for local development
+  </Card>
+  <Card title="OAuth2 Integration" icon="lock" href="/authentication/oauth2">
+    Learn how to integrate OAuth2 in your application
+  </Card>
+</CardGroup>

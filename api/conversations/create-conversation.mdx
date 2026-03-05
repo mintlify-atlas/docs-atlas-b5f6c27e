@@ -1,0 +1,124 @@
+---
+title: "Create Conversation"
+description: "Create a new conversation with specified members"
+---
+
+## Endpoint
+
+```http
+POST /api/conversations
+```
+
+Create a new conversation with a set of members. The authenticated user is automatically included as a member.
+
+## Request Body
+
+<ParamField body="name" type="string" required>
+  Name for the conversation (displayed to all members)
+</ParamField>
+
+<ParamField body="members" type="array" required>
+  Set of user public IDs to include in the conversation (UUIDs)
+</ParamField>
+
+<RequestExample>
+```json
+{
+  "name": "Project Team",
+  "members": [
+    "987f6543-e21a-43d2-b789-123456789abc",
+    "654e3210-a98b-76d5-c432-109876543fed"
+  ]
+}
+```
+</RequestExample>
+
+## Response
+
+Returns the newly created conversation object.
+
+<ResponseField name="publicId" type="UUID">
+  Unique identifier for the conversation
+</ResponseField>
+
+<ResponseField name="name" type="string">
+  Display name of the conversation
+</ResponseField>
+
+<ResponseField name="members" type="array">
+  List of users participating in the conversation
+  <ResponseField name="publicId" type="UUID">
+    User's unique identifier
+  </ResponseField>
+  <ResponseField name="firstName" type="string">
+    User's first name
+  </ResponseField>
+  <ResponseField name="lastName" type="string">
+    User's last name
+  </ResponseField>
+  <ResponseField name="imageUrl" type="string" optional>
+    URL to user's profile image
+  </ResponseField>
+  <ResponseField name="lastSeen" type="timestamp">
+    ISO 8601 timestamp of user's last activity
+  </ResponseField>
+</ResponseField>
+
+<ResponseField name="messages" type="array">
+  Initially empty array of messages
+</ResponseField>
+
+<ResponseExample>
+```json
+{
+  "publicId": "123e4567-e89b-12d3-a456-426614174000",
+  "name": "Project Team",
+  "members": [
+    {
+      "publicId": "987f6543-e21a-43d2-b789-123456789abc",
+      "firstName": "John",
+      "lastName": "Doe",
+      "imageUrl": "https://example.com/avatar.jpg",
+      "lastSeen": "2024-03-15T10:30:00Z"
+    },
+    {
+      "publicId": "654e3210-a98b-76d5-c432-109876543fed",
+      "firstName": "Jane",
+      "lastName": "Smith",
+      "imageUrl": "https://example.com/avatar2.jpg",
+      "lastSeen": "2024-03-15T10:25:00Z"
+    }
+  ],
+  "messages": []
+}
+```
+</ResponseExample>
+
+## Error Responses
+
+<ResponseField name="status" type="integer">
+  HTTP status code: `400`
+</ResponseField>
+
+<ResponseField name="detail" type="string">
+  Error message: `"Not allowed to create conversation"`
+</ResponseField>
+
+### Common Errors
+
+- **400 Bad Request**: User does not have permission to create a conversation with the specified members, or invalid member IDs provided
+
+<ResponseExample>
+```json
+{
+  "type": "about:blank",
+  "title": "Bad Request",
+  "status": 400,
+  "detail": "Not allowed to create conversation"
+}
+```
+</ResponseExample>
+
+## Code Reference
+
+Implementation: `ConversationsResource.java:36`

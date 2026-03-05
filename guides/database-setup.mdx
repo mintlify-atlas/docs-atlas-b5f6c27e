@@ -1,0 +1,223 @@
+---
+title: 'Database Setup'
+description: 'Configure PostgreSQL database for WhatsApp Clone Backend'
+---
+
+The WhatsApp Clone Backend uses PostgreSQL as its database and Liquibase for schema management. This guide will walk you through setting up the database locally.
+
+## PostgreSQL with Docker Compose
+
+The project includes a `compose.yaml` file for easy PostgreSQL setup:
+
+```yaml
+services:
+  postgres:
+    image: 'postgres:latest'
+    volumes:
+      - ~/volumes/codecake/postgresql/:/var/lib/postgresql/data
+    environment:
+      - POSTGRES_PASSWORD=codecake
+      - POSTGRES_USER=codecake
+    ports:
+      - 127.0.0.1:5432:5432
+```
+
+<Steps>
+  <Step title="Start PostgreSQL">
+    Run the PostgreSQL container using Docker Compose:
+    
+    ```bash
+    docker-compose up -d postgres
+    ```
+    
+    This will start PostgreSQL on `localhost:5432` with:
+    - Username: `codecake`
+    - Password: `codecake`
+    - Data persisted to `~/volumes/codecake/postgresql/`
+  </Step>
+  
+  <Step title="Verify the connection">
+    Check that PostgreSQL is running:
+    
+    ```bash
+    docker-compose ps
+    ```
+    
+    You should see the postgres service running.
+  </Step>
+</Steps>
+
+<Note>
+  The database data is persisted in `~/volumes/codecake/postgresql/` on your host machine, so your data will survive container restarts.
+</Note>
+
+## Database Configuration
+
+The application connects to PostgreSQL using configuration in `application.yml`:
+
+```yaml
+spring:
+  datasource:
+    hikari:
+      poolName: Hikari
+      auto-commit: false
+    driver-class-name: org.postgresql.Driver
+    type: com.zaxxer.hikari.HikariDataSource
+  jpa:
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+          batch_size: 25
+        default_schema: whatsappclone
+    hibernate:
+      ddl-auto: none
+      naming:
+        implicit-strategy: org.springframework.boot.orm.jpa.hibernate.SpringImplicitNamingStrategy
+        physical-strategy: org.hibernate.boot.model.naming.CamelCaseToUnderscoresNamingStrategy
+    open-in-view: false
+```
+
+### Key Configuration Points
+
+- **Connection Pool**: Uses HikariCP for high-performance connection pooling
+- **Schema**: All tables are created in the `whatsappclone` schema
+- **DDL Auto**: Set to `none` - schema is managed by Liquibase, not Hibernate
+- **Naming Strategy**: Converts Java camelCase to database underscore_case
+- **Time Zone**: UTC for all timestamp operations
+
+## Liquibase Migrations
+
+The application uses Liquibase for database schema management and versioning.
+
+### Liquibase Configuration
+
+```yaml
+spring:
+  liquibase:
+    change-log: classpath:db/changelog/master.xml
+    default-schema: whatsappclone
+    contexts: dev
+```
+
+### Migration Files Structure
+
+The master changelog (`master.xml`) includes all migration files:
+
+```xml
+<databaseChangeLog>
+  <include file="/db/changelog/00000000000000_init.xml" relativeToChangelogFile="false"/>
+  <include file="/db/changelog/00000000000001_user.xml" relativeToChangelogFile="false"/>
+  <include file="/db/changelog/00000000000002_conversation.xml" relativeToChangelogFile="false"/>
+  <include file="/db/changelog/00000000000003_message.xml" relativeToChangelogFile="false"/>
+</databaseChangeLog>
+```
+
+### Database Schema
+
+The migrations create the following main tables:
+
+<Steps>
+  <Step title="Event Publication Table">
+    The `event_publication` table stores domain events for event-driven architecture:
+    
+    ```xml
+    <createTable tableName="event_publication">
+      <column name="id" type="UUID">
+        <constraints primaryKey="true" nullable="false"/>
+      </column>
+      <column name="listener_id" type="TEXT">
+        <constraints nullable="false"/>
+      </column>
+      <column name="event_type" type="TEXT">
+        <constraints nullable="false"/>
+      </column>
+      <column name="serialized_event" type="TEXT">
+        <constraints nullable="false"/>
+      </column>
+      <column name="publication_date" type="TIMESTAMP WITH TIME ZONE">
+        <constraints nullable="false"/>
+      </column>
+      <column name="completion_date" type="TIMESTAMP WITH TIME ZONE"/>
+    </createTable>
+    ```
+  </Step>
+  
+  <Step title="User Tables">
+    The `whatsapp_user` table stores user information:
+    
+    ```xml
+    <createTable tableName="whatsapp_user">
+      <column name="id" type="bigint">
+        <constraints primaryKey="true" nullable="false"/>
+      </column>
+      <column name="public_id" type="uuid">
+        <constraints nullable="false" unique="true"/>
+      </column>
+      <column name="first_name" type="varchar(50)"/>
+      <column name="last_name" type="varchar(50)"/>
+      <column name="email" type="varchar(255)">
+        <constraints unique="true" nullable="true"/>
+      </column>
+      <column name="image_url" type="varchar(256)"/>
+      <column name="last_seen" type="timestamp">
+        <constraints nullable="false"/>
+      </column>
+      <column name="created_date" type="timestamp"/>
+      <column name="last_modified_date" type="timestamp"/>
+    </createTable>
+    ```
+    
+    Associated tables:
+    - `authority` - stores user roles
+    - `user_authority` - maps users to their authorities
+  </Step>
+  
+  <Step title="Conversation and Message Tables">
+    Additional migrations create:
+    - `conversation` tables for chat conversations
+    - `message` tables for storing messages
+  </Step>
+</Steps>
+
+<Tip>
+  Liquibase automatically runs migrations on application startup. The changelog tracks which migrations have been applied, so they only run once.
+</Tip>
+
+## Environment Variables
+
+You can override database connection settings using environment variables:
+
+```bash
+export SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:5432/whatsappclone
+export SPRING_DATASOURCE_USERNAME=codecake
+export SPRING_DATASOURCE_PASSWORD=codecake
+```
+
+<Warning>
+  Never commit database credentials to version control. Use environment variables or a secrets management solution for production deployments.
+</Warning>
+
+## Troubleshooting
+
+### Connection Issues
+
+If the application cannot connect to PostgreSQL:
+
+1. Verify PostgreSQL is running: `docker-compose ps`
+2. Check the logs: `docker-compose logs postgres`
+3. Ensure port 5432 is not already in use
+4. Verify credentials match between `compose.yaml` and your application configuration
+
+### Migration Failures
+
+If Liquibase migrations fail:
+
+1. Check the application logs for Liquibase errors
+2. Verify the `whatsappclone` schema exists in PostgreSQL
+3. Check the `databasechangelog` table to see which migrations have been applied
+4. For development, you can uncomment `drop-first: true` in `application.yml` to reset the database
+
+<Warning>
+  The `drop-first: true` option will delete all database data. Only use this in development environments.
+</Warning>

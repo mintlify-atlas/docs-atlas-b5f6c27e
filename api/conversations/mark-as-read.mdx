@@ -1,0 +1,50 @@
+---
+title: "Mark Conversation as Read"
+description: "Mark all messages in a conversation as read by the authenticated user"
+---
+
+## Endpoint
+
+```http
+POST /api/conversations/mark-as-read
+```
+
+Mark all unread messages in a conversation as read. This updates the read status for all messages the authenticated user has not yet read.
+
+## Query Parameters
+
+<ParamField query="conversationId" type="UUID" required>
+  The public ID of the conversation to mark as read
+</ParamField>
+
+## Response
+
+Returns the number of messages that were marked as read.
+
+<ResponseField name="count" type="integer">
+  The number of messages updated to read status
+</ResponseField>
+
+<ResponseExample>
+```json
+5
+```
+</ResponseExample>
+
+## Usage Notes
+
+- This endpoint marks **all** unread messages in the conversation as read for the authenticated user
+- The response indicates how many messages were affected
+- If all messages were already read, the response will be `0`
+- This operation is idempotent - calling it multiple times has the same effect as calling it once
+
+## Example Request
+
+```bash
+curl -X POST 'https://api.example.com/api/conversations/mark-as-read?conversationId=123e4567-e89b-12d3-a456-426614174000' \
+  -H 'Authorization: Bearer YOUR_TOKEN'
+```
+
+## Code Reference
+
+Implementation: `ConversationsResource.java:74`

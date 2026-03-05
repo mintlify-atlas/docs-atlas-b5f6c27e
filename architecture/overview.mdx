@@ -1,0 +1,215 @@
+---
+title: "Architecture Overview"
+description: "Overview of the WhatsApp Clone Backend system architecture, technology stack, and module structure"
+---
+
+## Introduction
+
+The WhatsApp Clone Backend is a modern messaging application built with Spring Boot 3 and follows clean architecture principles. The system implements a real-time messaging platform with user management, conversation handling, and multimedia message support.
+
+## Technology Stack
+
+<CardGroup cols={2}>
+  <Card title="Backend Framework" icon="leaf">
+    **Spring Boot 3.3.0**
+    - Java 21
+    - Spring Data JPA
+    - Spring Security
+    - OAuth2 Resource Server
+  </Card>
+  
+  <Card title="Database" icon="database">
+    **PostgreSQL**
+    - Liquibase for migrations
+    - Hibernate ORM
+    - HikariCP connection pooling
+  </Card>
+  
+  <Card title="Authentication" icon="lock">
+    **Keycloak OAuth2**
+    - JWT token-based auth
+    - Role-based access control
+    - Issuer: `localhost:9080/realms/whatsapp-clone`
+  </Card>
+  
+  <Card title="Build Tools" icon="hammer">
+    **Maven**
+    - Spring Boot Maven Plugin
+    - Jilt for builders
+    - Docker Compose support
+  </Card>
+</CardGroup>
+
+## Project Structure
+
+The application follows a modular package structure organized by business domains and architectural layers:
+
+```
+fr.codecake.whatsappclone/
+├── infrastructure/          # Infrastructure layer (adapters)
+│   ├── primary/            # Primary adapters (REST controllers)
+│   └── secondary/          # Secondary adapters (persistence, events)
+├── messaging/              # Messaging domain module
+│   ├── application/        # Application services
+│   └── domain/             # Domain model and business logic
+├── shared/                 # Shared kernel
+│   ├── authentication/     # Authentication components
+│   ├── error/              # Error handling
+│   ├── jpa/                # JPA utilities
+│   └── service/            # Shared services
+└── wire/                   # Configuration and dependency injection
+    ├── postgresql/         # Database configuration
+    ├── scheduling/         # Scheduling configuration
+    └── security/           # Security configuration
+```
+
+## Core Modules
+
+### Messaging Module
+
+The central business module handling all messaging-related functionality:
+
+<Accordion title="Messaging Domain Structure">
+```
+messaging/
+├── application/
+│   ├── ConversationsApplicationService.java
+│   ├── MessageApplicationService.java
+│   └── UsersApplicationService.java
+├── domain/
+│   ├── message/
+│   │   ├── aggregate/      # Conversation, Message entities
+│   │   ├── repository/     # Repository interfaces
+│   │   ├── service/        # Domain services
+│   │   └── vo/             # Value objects
+│   └── user/
+│       ├── aggregate/      # User, Authority entities
+│       ├── repository/     # Repository interfaces
+│       ├── service/        # Domain services
+│       └── vo/             # Value objects
+```
+</Accordion>
+
+### Infrastructure Module
+
+Handles all external integrations and adapters:
+
+<CardGroup cols={2}>
+  <Card title="Primary Adapters" icon="arrow-right">
+    REST API controllers that receive requests:
+    - `ConversationsResource`
+    - `MessageResource`
+    - `UsersResource`
+  </Card>
+  
+  <Card title="Secondary Adapters" icon="arrow-left">
+    Outbound integrations:
+    - JPA repositories
+    - Database entities
+    - Event notification system
+  </Card>
+</CardGroup>
+
+### Shared Module
+
+Provides cross-cutting concerns:
+
+- **Authentication**: Keycloak JWT integration, role management
+- **Error Handling**: Domain assertions and error types
+- **JPA Utilities**: Abstract auditing entities
+- **Service Layer**: State management, status notifications
+
+### Wire Module
+
+Configuration classes for:
+
+- Database connection and JPA settings
+- CORS and security policies
+- Scheduled task configuration
+
+## Database Configuration
+
+<Info>
+The application uses PostgreSQL with the following key settings:
+- Default schema: `whatsappclone`
+- Connection pooling: HikariCP
+- Migration tool: Liquibase
+- DDL auto: `none` (managed by Liquibase)
+</Info>
+
+```yaml
+spring:
+  datasource:
+    type: com.zaxxer.hikari.HikariDataSource
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    hibernate:
+      ddl-auto: none
+      default_schema: whatsappclone
+  liquibase:
+    change-log: classpath:db/changelog/master.xml
+    default-schema: whatsappclone
+```
+
+## Security Architecture
+
+The application implements OAuth2 resource server security:
+
+<Steps>
+  <Step title="JWT Token Validation">
+    Incoming requests are validated against the Keycloak issuer
+  </Step>
+  
+  <Step title="Role Extraction">
+    Custom `KeycloakJwtAuthenticationConverter` extracts roles from JWT claims
+  </Step>
+  
+  <Step title="Authorization">
+    Spring Security enforces role-based access control on endpoints
+  </Step>
+</Steps>
+
+```yaml
+spring:
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: http://localhost:9080/realms/whatsapp-clone
+```
+
+## Performance Optimizations
+
+<Tip>
+The application includes several performance optimizations:
+- Virtual threads enabled (Spring Boot 3 feature)
+- Hibernate batch processing (batch size: 25)
+- HikariCP connection pooling
+- Deferred JPA repository bootstrap
+- Lazy fetch strategies for associations
+</Tip>
+
+## File Upload Support
+
+The application supports multimedia messages with generous limits:
+
+```yaml
+spring:
+  servlet:
+    multipart:
+      enabled: true
+      max-file-size: 100MB
+      max-request-size: 100MB
+```
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Hexagonal Architecture" icon="hexagon" href="/architecture/hexagonal">
+    Learn about the ports and adapters pattern implementation
+  </Card>
+  
+  <Card title="Domain Model" icon="diagram-project" href="/architecture/domain-model">
+    Explore the core domain entities and their relationships
+  </Card>
+</CardGroup>

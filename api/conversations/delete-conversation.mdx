@@ -1,0 +1,67 @@
+---
+title: "Delete Conversation"
+description: "Remove a conversation for the authenticated user"
+---
+
+## Endpoint
+
+```http
+DELETE /api/conversations
+```
+
+Delete a conversation. This removes the conversation from the authenticated user's view.
+
+## Query Parameters
+
+<ParamField query="publicId" type="UUID" required>
+  The public ID of the conversation to delete
+</ParamField>
+
+## Response
+
+Returns the public ID of the deleted conversation upon successful deletion.
+
+<ResponseField name="publicId" type="UUID">
+  The public ID of the conversation that was deleted
+</ResponseField>
+
+<ResponseExample>
+```json
+"123e4567-e89b-12d3-a456-426614174000"
+```
+</ResponseExample>
+
+## Error Responses
+
+<ResponseField name="status" type="integer">
+  HTTP status code: `400`
+</ResponseField>
+
+<ResponseField name="detail" type="string">
+  Error message: `"Not allowed to delete conversation"`
+</ResponseField>
+
+### Common Errors
+
+- **400 Bad Request**: User does not have permission to delete the conversation, or the conversation does not exist
+
+<ResponseExample>
+```json
+{
+  "type": "about:blank",
+  "title": "Bad Request",
+  "status": 400,
+  "detail": "Not allowed to delete conversation"
+}
+```
+</ResponseExample>
+
+## Usage Notes
+
+- Only users who are members of a conversation can delete it
+- Deletion may be a soft delete (archiving) rather than permanent removal, depending on business logic
+- Other members may still see the conversation if it's a multi-user conversation
+
+## Code Reference
+
+Implementation: `ConversationsResource.java:50`

@@ -1,80 +1,203 @@
 ---
-title: "Quickstart"
-description: "Start building awesome documentation in minutes"
+title: "Quick Start"
+description: "Get the WhatsApp Clone Backend running in minutes"
 ---
 
-## Get started in three steps
+## Get Started in Minutes
 
-Get your documentation site running locally and make your first customization.
-
-### Step 1: Set up your local environment
-
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
-    
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
-
-### Step 2: Deploy your changes
-
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
-
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
-
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
-
-### Step 3: Go live
-
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
-
-## Next steps
-
-Now that you have your docs running, explore these key features:
-
-<CardGroup cols={2}>
-
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
-
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
-
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
-
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
-
-</CardGroup>
+This guide will help you set up and run the WhatsApp Clone Backend on your local machine. Follow these steps to have the API running and ready to accept requests.
 
 <Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
+  Before starting, ensure you have all [prerequisites](/prerequisites) installed on your system.
 </Note>
+
+## Setup Steps
+
+<Steps>
+  <Step title="Clone the Repository">
+    First, clone the WhatsApp Clone Backend repository to your local machine:
+    
+    ```bash
+    git clone https://github.com/C0de-cake/whatsapp-clone-back
+    ```
+    
+    Navigate to the project directory:
+    
+    ```bash
+    cd whatsapp-clone-back
+    ```
+  </Step>
+
+  <Step title="Start Keycloak">
+    The application uses Keycloak for OAuth2 authentication. Start the Keycloak container using Docker Compose:
+    
+    ```bash
+    docker-compose -f src/main/docker/keycloak.yml up -d
+    ```
+    
+    This will:
+    - Pull the Keycloak 24.0.4 image from quay.io
+    - Start Keycloak in development mode
+    - Expose Keycloak on `http://localhost:9080`
+    - Set up admin credentials (username: `admin`, password: `admin`)
+    
+    <Info>
+      Keycloak will be accessible at `http://localhost:9080`. The admin console can be accessed with the credentials `admin`/`admin`.
+    </Info>
+  </Step>
+
+  <Step title="Configure PostgreSQL">
+    The application requires a PostgreSQL database. You can either:
+    
+    **Option 1: Use Docker Compose (Recommended)**
+    
+    Spring Boot's Docker Compose support will automatically start PostgreSQL when you run the application (if configured).
+    
+    **Option 2: Use Local PostgreSQL**
+    
+    Create a database named `whatsappclone` with the schema:
+    
+    ```sql
+    CREATE DATABASE whatsappclone;
+    CREATE SCHEMA whatsappclone;
+    ```
+    
+    Update `src/main/resources/application-local.yml` with your PostgreSQL credentials if needed.
+  </Step>
+
+  <Step title="Run the Application">
+    Start the Spring Boot application using Maven:
+    
+    ```bash
+    ./mvnw spring-boot:run
+    ```
+    
+    The application will:
+    - Start on `http://localhost:8080`
+    - Run Liquibase migrations to set up the database schema
+    - Connect to Keycloak at `http://localhost:9080/realms/whatsapp-clone`
+    - Enable virtual threads for improved performance
+    
+    <Tip>
+      If you encounter permission issues with `mvnw`, run `chmod +x mvnw` to make it executable.
+    </Tip>
+  </Step>
+
+  <Step title="Verify the Setup">
+    Check that the application is running by accessing the health endpoint:
+    
+    ```bash
+    curl http://localhost:8080/actuator/health
+    ```
+    
+    You should see a successful response indicating the application is up.
+  </Step>
+</Steps>
+
+## Testing the API
+
+Once the application is running, you can test the API endpoints. Note that most endpoints require authentication.
+
+### Authentication
+
+First, obtain an access token from Keycloak. You'll need to:
+
+1. Configure a client in Keycloak realm `whatsapp-clone`
+2. Create a user in Keycloak
+3. Obtain a token using OAuth2 flow
+
+Example token request (update with your client credentials):
+
+```bash
+curl -X POST 'http://localhost:9080/realms/whatsapp-clone/protocol/openid-connect/token' \
+  --header 'Content-Type: application/x-www-form-urlencoded' \
+  --data-urlencode 'client_id=your-client-id' \
+  --data-urlencode 'grant_type=password' \
+  --data-urlencode 'username=your-username' \
+  --data-urlencode 'password=your-password'
+```
+
+### Test API Endpoints
+
+With your access token, test the conversations endpoint:
+
+```bash
+curl -X GET 'http://localhost:8080/api/conversations' \
+  --header 'Authorization: Bearer YOUR_ACCESS_TOKEN'
+```
+
+### Available Endpoints
+
+The API exposes the following main endpoints:
+
+- **Conversations**: `/api/conversations` - Manage conversations
+- **Messages**: `/api/messages` - Send and receive messages
+- **Users**: `/api/users` - User management
+
+<Info>
+  For detailed API documentation including request/response schemas and all available endpoints, see the [API Reference](/api/overview) section.
+</Info>
+
+## Configuration
+
+The application uses Spring profiles for environment-specific configuration:
+
+- **Default Profile** (`application.yml`): Base configuration
+- **Local Profile** (`application-local.yml`): Local development overrides
+
+Key configuration properties:
+
+| Property | Default Value | Description |
+|----------|--------------|-------------|
+| `server.port` | 8080 | Application HTTP port |
+| `spring.datasource.driver-class-name` | org.postgresql.Driver | Database driver |
+| `spring.security.oauth2.resourceserver.jwt.issuer-uri` | http://localhost:9080/realms/whatsapp-clone | Keycloak issuer URI |
+| `spring.servlet.multipart.max-file-size` | 100MB | Maximum file upload size |
+| `spring.liquibase.default-schema` | whatsappclone | Database schema for migrations |
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Explore the API" icon="code" href="/api/overview">
+    Learn about all available endpoints and their usage
+  </Card>
+  
+  <Card title="Understand Architecture" icon="diagram-project" href="/architecture/overview">
+    Deep dive into the hexagonal architecture pattern
+  </Card>
+</CardGroup>
+
+## Troubleshooting
+
+<AccordionGroup>
+  <Accordion title="Port 8080 already in use">
+    Change the server port in `application.yml`:
+    ```yaml
+    server:
+      port: 8081
+    ```
+  </Accordion>
+  
+  <Accordion title="Keycloak connection failed">
+    Ensure Keycloak is running:
+    ```bash
+    docker ps | grep keycloak
+    ```
+    If not running, restart it:
+    ```bash
+    docker-compose -f src/main/docker/keycloak.yml up -d
+    ```
+  </Accordion>
+  
+  <Accordion title="Database connection errors">
+    Verify PostgreSQL is running and the database `whatsappclone` exists. Check your database credentials in `application-local.yml`.
+  </Accordion>
+  
+  <Accordion title="Maven build fails">
+    Ensure you're using JDK 21:
+    ```bash
+    java -version
+    ```
+    Should show Java 21 or higher.
+  </Accordion>
+</AccordionGroup>

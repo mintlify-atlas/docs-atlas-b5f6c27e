@@ -1,0 +1,268 @@
+---
+title: API Authentication
+description: Learn how to authenticate requests to the WhatsApp Clone Backend API
+---
+
+The WhatsApp Clone Backend uses OAuth 2.0 with JWT tokens issued by Keycloak for authentication and authorization.
+
+## Authentication Overview
+
+All API endpoints under `/api/**` require a valid JWT access token in the Authorization header. The API acts as an OAuth 2.0 Resource Server, validating tokens against the Keycloak issuer.
+
+<Note>
+  Static assets under `/assets/*` are publicly accessible and do not require authentication.
+</Note>
+
+## Keycloak Configuration
+
+The API is configured to validate JWT tokens from Keycloak:
+
+**Issuer URI:**
+```bash
+http://localhost:9080/realms/whatsapp-clone
+```
+
+**Realm:** `whatsapp-clone`
+
+## Obtaining an Access Token
+
+To authenticate with the API, you need to obtain a JWT access token from Keycloak.
+
+### Using Password Grant (Development)
+
+<Warning>
+  The Password Grant flow should only be used for development and testing. Use Authorization Code flow for production applications.
+</Warning>
+
+```bash
+curl -X POST 'http://localhost:9080/realms/whatsapp-clone/protocol/openid-connect/token' \
+  -H 'Content-Type: application/x-www-form-urlencoded' \
+  -d 'grant_type=password' \
+  -d 'client_id=whatsapp-clone-app' \
+  -d 'username=user@example.com' \
+  -d 'password=your-password'
+```
+
+**Response:**
+
+```json
+{
+  "access_token": "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "expires_in": 300,
+  "refresh_expires_in": 1800,
+  "refresh_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "token_type": "Bearer",
+  "scope": "profile email"
+}
+```
+
+### Token Structure
+
+The JWT token contains claims including:
+
+- `email` - User's email address (used as username)
+- `realm_access.roles` - User roles (e.g., `ROLE_USER`, `ROLE_ADMIN`)
+- `sub` - User subject identifier
+- `iss` - Token issuer URL
+- `exp` - Token expiration timestamp
+
+## Making Authenticated Requests
+
+Include the access token in the `Authorization` header using the Bearer scheme:
+
+```bash
+Authorization: Bearer eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9...
+```
+
+### Example: Get Authenticated User
+
+```bash
+curl -X GET 'http://localhost:8080/api/users/get-authenticated-user?forceResync=false' \
+  -H 'Authorization: Bearer eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9...'
+```
+
+**Response:**
+
+```json
+{
+  "publicId": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+  "firstName": "John",
+  "lastName": "Doe",
+  "email": "john.doe@example.com",
+  "imageUrl": "https://example.com/avatar.jpg",
+  "authorities": [
+    {
+      "name": "ROLE_USER"
+    }
+  ]
+}
+```
+
+### Example: Create Conversation
+
+```bash
+curl -X POST 'http://localhost:8080/api/conversations' \
+  -H 'Authorization: Bearer eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9...' \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "name": "Team Discussion",
+    "members": [
+      "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+      "7b4c8d9e-2f1a-4d3b-9c5e-6a7f8b9d0e1f"
+    ]
+  }'
+```
+
+### Example: Send Message with Media
+
+```bash
+curl -X POST 'http://localhost:8080/api/messages/send' \
+  -H 'Authorization: Bearer eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9...' \
+  -F 'dto={
+    "textContent": "Check out this image",
+    "conversationId": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+    "type": "IMAGE"
+  };type=application/json' \
+  -F 'file=@/path/to/image.jpg;type=image/jpeg'
+```
+
+## Token Expiration and Refresh
+
+### Token Lifetime
+
+Access tokens expire after a configured period (typically 5-15 minutes). When a token expires, API requests will return:
+
+```json
+{
+  "type": "about:blank",
+  "title": "Unauthorized",
+  "status": 401,
+  "detail": "Full authentication is required to access this resource"
+}
+```
+
+### Refreshing Tokens
+
+Use the refresh token to obtain a new access token without re-authenticating:
+
+```bash
+curl -X POST 'http://localhost:9080/realms/whatsapp-clone/protocol/openid-connect/token' \
+  -H 'Content-Type: application/x-www-form-urlencoded' \
+  -d 'grant_type=refresh_token' \
+  -d 'client_id=whatsapp-clone-app' \
+  -d 'refresh_token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...'
+```
+
+**Response:**
+
+```json
+{
+  "access_token": "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "expires_in": 300,
+  "refresh_expires_in": 1800,
+  "refresh_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "token_type": "Bearer"
+}
+```
+
+<Note>
+  Refresh tokens also expire (typically after 30 minutes). When the refresh token expires, users must re-authenticate.
+</Note>
+
+## Authorization and Roles
+
+### Role Extraction
+
+The API extracts user roles from the JWT token's `realm_access.roles` claim. Only roles prefixed with `ROLE_` are recognized:
+
+```java
+// From KeycloakJwtAuthenticationConverter.java:26-30
+private Collection<? extends GrantedAuthority> extractResourceRoles(Jwt jwt) {
+    return AuthenticatedUser.extractRolesFromToken(jwt).stream()
+            .map(SimpleGrantedAuthority::new)
+            .collect(Collectors.toSet());
+}
+```
+
+### Role-Based Access
+
+Roles determine what actions users can perform. Common roles include:
+
+- `ROLE_USER` - Standard user permissions
+- `ROLE_ADMIN` - Administrative permissions
+
+### User Identification
+
+The API identifies users by the `email` claim in the JWT token:
+
+```java
+// From AuthenticatedUser.java:27
+public static final String PREFERRED_USERNAME = "email";
+```
+
+```java
+// From AuthenticatedUser.java:67-69
+if (authentication instanceof JwtAuthenticationToken token) {
+    return (String) token.getToken().getClaims().get(PREFERRED_USERNAME);
+}
+```
+
+## Security Configuration
+
+The API security is configured in `SecurityConfiguration.java:16-26`:
+
+```java
+@Bean
+public SecurityFilterChain configure(HttpSecurity http) throws Exception {
+    http.authorizeHttpRequests(authorize ->
+                    authorize.requestMatchers(HttpMethod.GET, "assets/*").permitAll()
+                            .requestMatchers("/api/**").authenticated())
+            .csrf(AbstractHttpConfigurer::disable)
+            .oauth2ResourceServer(oauth2 ->
+                    oauth2.jwt(jwt ->
+                            jwt.jwtAuthenticationConverter(new KeycloakJwtAuthenticationConverter())));
+
+    return http.build();
+}
+```
+
+**Key points:**
+- CSRF protection is disabled (suitable for stateless JWT authentication)
+- All `/api/**` endpoints require authentication
+- Static assets are publicly accessible
+- JWT tokens are validated and converted using `KeycloakJwtAuthenticationConverter`
+
+## Authentication Errors
+
+### 401 Unauthorized
+
+Returned when:
+- No Authorization header is provided
+- Token is expired or invalid
+- Token signature verification fails
+
+### 403 Forbidden
+
+Returned when:
+- User is authenticated but lacks required permissions
+- User attempts to access resources they don't own
+
+## Best Practices
+
+<CardGroup cols={2}>
+  <Card title="Store Tokens Securely" icon="lock">
+    Never store tokens in localStorage. Use secure, httpOnly cookies or in-memory storage.
+  </Card>
+  
+  <Card title="Handle Token Expiration" icon="clock">
+    Implement automatic token refresh before expiration to maintain seamless user experience.
+  </Card>
+  
+  <Card title="Use HTTPS in Production" icon="shield">
+    Always use HTTPS in production to prevent token interception.
+  </Card>
+  
+  <Card title="Implement Token Revocation" icon="ban">
+    Handle token revocation on logout by clearing stored tokens.
+  </Card>
+</CardGroup>

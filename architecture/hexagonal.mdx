@@ -1,0 +1,390 @@
+---
+title: "Hexagonal Architecture"
+description: "Deep dive into the hexagonal architecture (ports and adapters) implementation in the WhatsApp Clone Backend"
+---
+
+## What is Hexagonal Architecture?
+
+Hexagonal Architecture, also known as the Ports and Adapters pattern, is an architectural pattern that aims to create loosely coupled application components that can be easily connected to their software environment through ports and adapters.
+
+<Info>
+**Key Benefits:**
+- Business logic isolated from infrastructure concerns
+- Easy to test domain logic in isolation
+- Technology-agnostic core domain
+- Flexible to swap implementations
+</Info>
+
+## Architecture Layers
+
+The WhatsApp Clone Backend implements hexagonal architecture with three distinct layers:
+
+```mermaid
+graph TB
+    A[Primary Adapters<br/>REST Controllers] -->|calls| B[Application Services]
+    B -->|uses| C[Domain Model<br/>Business Logic]
+    C -->|defines| D[Repository Interfaces<br/>Ports]
+    D -->|implemented by| E[Secondary Adapters<br/>JPA Repositories]
+    E -->|persists to| F[(PostgreSQL)]
+```
+
+### Layer 1: Domain (Core)
+
+The innermost layer containing pure business logic:
+
+<Accordion title="Domain Layer Components">
+- **Aggregates**: Core entities like `Conversation`, `Message`, `User`
+- **Value Objects**: Immutable types like `MessageContent`, `UserEmail`
+- **Domain Services**: Business logic like `ConversationCreator`, `MessageCreator`
+- **Repository Interfaces**: Port definitions (no implementation)
+</Accordion>
+
+### Layer 2: Application
+
+Coordinates domain operations and use cases:
+
+- `ConversationsApplicationService`
+- `MessageApplicationService`
+- `UsersApplicationService`
+
+### Layer 3: Infrastructure
+
+Contains all adapters that connect to external systems.
+
+## Primary Adapters (Inbound)
+
+Primary adapters handle incoming requests and drive the application. In this project, they are REST controllers.
+
+### Directory Structure
+
+```
+infrastructure/primary/
+├── conversation/
+│   ├── ConversationsResource.java
+│   ├── RestConversation.java
+│   ├── RestConversationToCreate.java
+│   └── RestUserForConversation.java
+├── message/
+│   ├── MessageResource.java
+│   └── RestMessage.java
+└── user/
+    ├── UsersResource.java
+    ├── RestUser.java
+    ├── RestSearchUser.java
+    └── RestAuthority.java
+```
+
+### REST Controller Example
+
+Primary adapters translate HTTP requests into domain operations:
+
+```java
+@RestController
+@RequestMapping("/api/conversations")
+public class ConversationsResource {
+
+    private final ConversationsApplicationService conversationsApplicationService;
+
+    public ConversationsResource(ConversationsApplicationService conversationsApplicationService) {
+        this.conversationsApplicationService = conversationsApplicationService;
+    }
+
+    @GetMapping
+    ResponseEntity<List<RestConversation>> getAll(Pageable pageable) {
+        List<RestConversation> restConversations = conversationsApplicationService
+            .getAllByConnectedUser(pageable)
+            .stream()
+            .map(RestConversation::from)
+            .toList();
+        return ResponseEntity.ok(restConversations);
+    }
+
+    @PostMapping
+    ResponseEntity<RestConversation> create(@RequestBody RestConversationToCreate restConversationToCreate) {
+        ConversationToCreate newConversation = RestConversationToCreate.toDomain(restConversationToCreate);
+        State<Conversation, String> conversationState = conversationsApplicationService.create(newConversation);
+        if (conversationState.getStatus().equals(StatusNotification.OK)) {
+            RestConversation restConversations = RestConversation.from(conversationState.getValue());
+            return ResponseEntity.ok(restConversations);
+        } else {
+            ProblemDetail problemDetail = ProblemDetail
+                .forStatusAndDetail(HttpStatus.BAD_REQUEST, "Not allowed to create conversation");
+            return ResponseEntity.of(problemDetail).build();
+        }
+    }
+}
+```
+
+<Note>
+**Key Pattern**: Notice how the controller:
+1. Receives a REST DTO (`RestConversationToCreate`)
+2. Converts it to a domain object (`ConversationToCreate`)
+3. Calls the application service
+4. Converts the domain result back to REST DTO
+
+This keeps HTTP concerns out of the domain layer.
+</Note>
+
+## Secondary Adapters (Outbound)
+
+Secondary adapters implement the ports defined by the domain layer.
+
+### Directory Structure
+
+```
+infrastructure/secondary/
+├── entity/
+│   ├── ConversationEntity.java
+│   ├── MessageEntity.java
+│   ├── UserEntity.java
+│   ├── MessageContentBinaryEntity.java
+│   └── AuthorityEntity.java
+├── repository/
+│   ├── SpringDataConversationRepository.java    # Adapter implementation
+│   ├── JpaConversationRepository.java            # Spring Data JPA interface
+│   ├── SpringDataMessageRepository.java
+│   ├── JpaMessageRepository.java
+│   ├── SpringDataUserRepository.java
+│   └── JpaUserRepository.java
+└── message/
+    ├── SpringEventMessageChangeNotifier.java     # Event adapter
+    ├── NotificationService.java
+    └── NotificationResource.java
+```
+
+### Repository Port (Domain Layer)
+
+The domain defines what it needs without knowing how it's implemented:
+
+```java
+package fr.codecake.whatsappclone.messaging.domain.message.repository;
+
+public interface ConversationRepository {
+
+    Conversation save(ConversationToCreate conversation, List<User> members);
+
+    Optional<Conversation> get(ConversationPublicId conversationPublicId);
+
+    Page<Conversation> getConversationByUserPublicId(UserPublicId publicId, Pageable pageable);
+
+    int deleteByPublicId(UserPublicId userPublicId, ConversationPublicId conversationPublicId);
+
+    Optional<Conversation> getConversationByUsersPublicIdAndPublicId(
+        UserPublicId userPublicId, 
+        ConversationPublicId conversationPublicId
+    );
+
+    Optional<Conversation> getConversationByUserPublicIds(List<UserPublicId> publicIds);
+
+    Optional<Conversation> getOneByPublicId(ConversationPublicId conversationPublicId);
+}
+```
+
+### Repository Adapter (Infrastructure Layer)
+
+The infrastructure provides the implementation:
+
+```java
+@Repository
+public class SpringDataConversationRepository implements ConversationRepository {
+
+    private final JpaConversationRepository jpaConversationRepository;
+
+    public SpringDataConversationRepository(JpaConversationRepository jpaConversationRepository) {
+        this.jpaConversationRepository = jpaConversationRepository;
+    }
+
+    @Override
+    public Conversation save(ConversationToCreate conversation, List<User> members) {
+        ConversationEntity newConversatioEntity = ConversationEntity.from(conversation);
+        newConversatioEntity.setUsers(UserEntity.from(members));
+        ConversationEntity newConversationSaved = jpaConversationRepository.saveAndFlush(newConversatioEntity);
+        return ConversationEntity.toDomain(newConversationSaved);
+    }
+
+    @Override
+    public Optional<Conversation> get(ConversationPublicId conversationPublicId) {
+        return jpaConversationRepository.findOneByPublicId(conversationPublicId.value())
+                .map(ConversationEntity::toDomain);
+    }
+
+    @Override
+    public Page<Conversation> getConversationByUserPublicId(UserPublicId publicId, Pageable pageable) {
+        return jpaConversationRepository.findAllByUsersPublicId(publicId.value(), pageable)
+                .map(ConversationEntity::toDomain);
+    }
+    
+    // ... other methods
+}
+```
+
+<Tip>
+**Translation Pattern**: The adapter translates between:
+- Domain objects (`Conversation`) ↔ JPA entities (`ConversationEntity`)
+- Domain value objects (`ConversationPublicId`) ↔ Primitive types (`UUID`)
+</Tip>
+
+## JPA Entity Translation
+
+JPA entities live in the infrastructure layer and handle persistence concerns:
+
+```java
+@Entity
+@Table(name = "conversation")
+@Builder
+public class ConversationEntity extends AbstractAuditingEntity<Long> {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = "conversationSequenceGenerator")
+    @SequenceGenerator(name = "conversationSequenceGenerator", 
+                       sequenceName = "conversation_sequence", 
+                       allocationSize = 1)
+    @Column(name = "id")
+    private Long id;
+
+    @UuidGenerator
+    @Column(name = "public_id", nullable = false, updatable = false)
+    private UUID publicId;
+
+    @Column(name = "name")
+    private String name;
+
+    @OneToMany(fetch = FetchType.LAZY, mappedBy = "conversation")
+    private Set<MessageEntity> messages = new HashSet<>();
+
+    @ManyToMany
+    @JoinTable(
+            name = "user_conversation",
+            joinColumns = {@JoinColumn(name = "conversation_id", referencedColumnName = "id")},
+            inverseJoinColumns = {@JoinColumn(name = "user_id", referencedColumnName = "id")}
+    )
+    private Set<UserEntity> users = new HashSet<>();
+
+    public static Conversation toDomain(ConversationEntity conversation) {
+        ConversationBuilder conversationEntityBuilder = ConversationBuilder
+                .conversation()
+                .conversationPublicId(new ConversationPublicId(conversation.getPublicId()))
+                .conversationName(new ConversationName(conversation.getName()))
+                .members(UserEntity.toDomain(conversation.getUsers()))
+                .dbId(conversation.getId());
+
+        if (conversation.getMessages() != null) {
+            conversationEntityBuilder.messages(MessageEntity.toDomain(conversation.getMessages()));
+        }
+
+        return conversationEntityBuilder.build();
+    }
+    
+    // ... constructors, getters, setters
+}
+```
+
+## Domain Service Example
+
+Domain services coordinate business logic using repository ports:
+
+```java
+public class ConversationCreator {
+
+    private final ConversationRepository conversationRepository;
+    private final UserReader userReader;
+
+    public ConversationCreator(ConversationRepository conversationRepository, UserReader userReader) {
+        this.conversationRepository = conversationRepository;
+        this.userReader = userReader;
+    }
+
+    public State<Conversation, String> create(ConversationToCreate newConversation, User authenticatedUser) {
+        newConversation.getMembers().add(authenticatedUser.getUserPublicId());
+        List<User> members = userReader.getUsersByPublicId(newConversation.getMembers());
+        List<UserPublicId> membersUuids = members.stream().map(User::getUserPublicId).toList();
+        
+        Optional<Conversation> conversationAlreadyPresent = 
+            conversationRepository.getConversationByUserPublicIds(membersUuids);
+        
+        State<Conversation, String> stateResult;
+        if (conversationAlreadyPresent.isEmpty()) {
+            Conversation newConversationSaved = conversationRepository.save(newConversation, members);
+            stateResult = State.<Conversation, String>builder().forSuccess(newConversationSaved);
+        } else {
+            stateResult = State.<Conversation, String>builder().forError("This conversation already exists");
+        }
+        return stateResult;
+    }
+}
+```
+
+<Note>
+Notice that `ConversationCreator` only depends on:
+- The `ConversationRepository` **interface** (port)
+- The `UserReader` domain service
+- Domain objects (`Conversation`, `User`)
+
+It has zero knowledge of JPA, Spring Data, or PostgreSQL!
+</Note>
+
+## Event Notification Adapter
+
+Another secondary adapter example - event publishing:
+
+```
+infrastructure/secondary/message/
+├── SpringEventMessageChangeNotifier.java  # Implements domain port
+├── NotificationService.java               # Handles notifications
+├── NotificationResource.java              # SSE endpoint
+└── [DTOs for events]
+```
+
+This adapter implements the domain's `MessageChangeNotifier` port using Spring Application Events.
+
+## Benefits in Practice
+
+<CardGroup cols={2}>
+  <Card title="Testability" icon="vial">
+    Domain services can be tested with mock repositories, no database needed
+  </Card>
+  
+  <Card title="Technology Independence" icon="swap">
+    Could swap PostgreSQL for MongoDB by only changing secondary adapters
+  </Card>
+  
+  <Card title="Clear Boundaries" icon="border-all">
+    Each layer has well-defined responsibilities and dependencies
+  </Card>
+  
+  <Card title="Business Focus" icon="bullseye">
+    Domain layer contains only business rules, no technical noise
+  </Card>
+</CardGroup>
+
+## Dependency Flow
+
+<Info>
+**Dependency Rule**: Dependencies always point inward:
+- Infrastructure → Application → Domain
+- Domain defines interfaces (ports)
+- Infrastructure implements them (adapters)
+- Domain never depends on infrastructure
+</Info>
+
+```
+┌─────────────────────────────────────┐
+│   Infrastructure Layer              │
+│   (Primary & Secondary Adapters)    │
+│         ↓ depends on ↓              │
+├─────────────────────────────────────┤
+│   Application Layer                 │
+│   (Use Case Orchestration)          │
+│         ↓ depends on ↓              │
+├─────────────────────────────────────┤
+│   Domain Layer                      │
+│   (Business Logic & Ports)          │
+│   ← No outward dependencies         │
+└─────────────────────────────────────┘
+```
+
+## Next Steps
+
+<Card title="Explore Domain Model" icon="diagram-project" href="/architecture/domain-model">
+  Dive into the core domain entities, value objects, and their relationships
+</Card>

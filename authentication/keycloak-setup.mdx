@@ -1,0 +1,307 @@
+---
+title: "Keycloak Setup"
+description: "Step-by-step guide to setting up Keycloak for WhatsApp Clone Backend authentication"
+---
+
+Keycloak is an open-source Identity and Access Management solution that provides OAuth2 and OpenID Connect authentication for the WhatsApp Clone Backend.
+
+## Prerequisites
+
+Before setting up Keycloak, ensure you have:
+
+- Docker installed ([Docker Desktop](https://docs.docker.com/engine/install/))
+- Docker Compose available
+- Port 9080 available (Keycloak HTTP)
+- Port 9443 available (Keycloak HTTPS)
+
+## Starting Keycloak
+
+<Steps>
+  <Step title="Navigate to Docker Directory">
+    The Keycloak configuration is located in the `src/main/docker` directory of the project.
+  </Step>
+  
+  <Step title="Run Docker Compose">
+    Start Keycloak using Docker Compose:
+    
+    ```bash
+    docker-compose -f src/main/docker/keycloak.yml up -d
+    ```
+    
+    The `-d` flag runs Keycloak in detached mode (background).
+  </Step>
+  
+  <Step title="Verify Keycloak is Running">
+    Check that Keycloak is running:
+    
+    ```bash
+    docker ps | grep keycloak
+    ```
+    
+    You should see the Keycloak container running on ports 9080 and 9443.
+  </Step>
+  
+  <Step title="Access Keycloak Admin Console">
+    Open your browser and navigate to:
+    
+    ```
+    http://localhost:9080
+    ```
+    
+    Click on "Administration Console" to access the admin interface.
+  </Step>
+</Steps>
+
+## Keycloak Configuration
+
+The Docker Compose configuration uses the following settings:
+
+```yaml
+services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:24.0.4
+    command: 'start-dev'
+    volumes:
+      - ./keycloak-realm-config:/opt/keycloak/data/import
+    environment:
+      - KC_DB=dev-file
+      - KEYCLOAK_ADMIN=admin
+      - KEYCLOAK_ADMIN_PASSWORD=admin
+      - KC_FEATURES=scripts
+      - KC_HTTP_PORT=9080
+      - KC_HTTPS_PORT=9443
+    ports:
+      - '127.0.0.1:9080:9080'
+      - '127.0.0.1:9443:9443'
+```
+
+<Warning>
+This configuration is intended for **development purposes only**. It uses default admin credentials and runs in dev mode. You must harden this configuration for production use.
+</Warning>
+
+## Admin Credentials
+
+The default admin credentials are:
+
+- **Username**: `admin`
+- **Password**: `admin`
+
+Use these credentials to log into the Keycloak Administration Console.
+
+## Realm Configuration
+
+The WhatsApp Clone Backend expects a realm named `whatsapp-clone`.
+
+### Creating the Realm
+
+<Steps>
+  <Step title="Log into Admin Console">
+    Access the Keycloak Admin Console at `http://localhost:9080` and log in with the admin credentials.
+  </Step>
+  
+  <Step title="Create New Realm">
+    1. Click on the dropdown in the top-left corner (currently showing "master")
+    2. Click "Create Realm"
+    3. Enter `whatsapp-clone` as the realm name
+    4. Click "Create"
+  </Step>
+  
+  <Step title="Import Realm Configuration (Optional)">
+    If you have realm configuration files in `src/main/docker/keycloak-realm-config`, they will be automatically imported when Keycloak starts.
+    
+    The volume mount in the Docker Compose file:
+    ```yaml
+    volumes:
+      - ./keycloak-realm-config:/opt/keycloak/data/import
+    ```
+  </Step>
+</Steps>
+
+### Configuring Clients
+
+You'll need to configure OAuth2 clients for your frontend applications:
+
+<Steps>
+  <Step title="Navigate to Clients">
+    In the `whatsapp-clone` realm, click on "Clients" in the left sidebar.
+  </Step>
+  
+  <Step title="Create a New Client">
+    1. Click "Create client"
+    2. Set the Client ID (e.g., `whatsapp-frontend`)
+    3. Set Client Protocol to `openid-connect`
+    4. Click "Next"
+  </Step>
+  
+  <Step title="Configure Client Settings">
+    Configure the following settings:
+    
+    - **Client authentication**: OFF (for public clients)
+    - **Authorization**: OFF
+    - **Authentication flow**: Enable "Standard flow" and "Direct access grants"
+  </Step>
+  
+  <Step title="Set Valid Redirect URIs">
+    Add your frontend application URLs to the Valid Redirect URIs:
+    
+    ```
+    http://localhost:4200/*
+    ```
+    
+    Adjust the port and path according to your frontend configuration.
+  </Step>
+</Steps>
+
+### Configuring Roles
+
+The application uses realm roles with a `ROLE_` prefix:
+
+<Steps>
+  <Step title="Navigate to Realm Roles">
+    Click on "Realm roles" in the left sidebar.
+  </Step>
+  
+  <Step title="Create Roles">
+    Create the following roles:
+    
+    - `ROLE_USER` - Standard user role
+    - `ROLE_ADMIN` - Administrator role
+    
+    For each role:
+    1. Click "Create role"
+    2. Enter the role name (e.g., `ROLE_USER`)
+    3. Add a description (optional)
+    4. Click "Save"
+  </Step>
+</Steps>
+
+### Creating Test Users
+
+<Steps>
+  <Step title="Navigate to Users">
+    Click on "Users" in the left sidebar.
+  </Step>
+  
+  <Step title="Create a New User">
+    1. Click "Add user"
+    2. Enter a username and email
+    3. Set "Email verified" to ON
+    4. Click "Create"
+  </Step>
+  
+  <Step title="Set Password">
+    1. Go to the "Credentials" tab
+    2. Click "Set password"
+    3. Enter a password
+    4. Set "Temporary" to OFF
+    5. Click "Save"
+  </Step>
+  
+  <Step title="Assign Roles">
+    1. Go to the "Role mapping" tab
+    2. Click "Assign role"
+    3. Select the roles to assign (e.g., `ROLE_USER`)
+    4. Click "Assign"
+  </Step>
+</Steps>
+
+## Application Configuration
+
+The Spring Boot application is configured to connect to Keycloak via the issuer URI in `application.yml`:
+
+```yaml
+spring:
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: http://localhost:9080/realms/whatsapp-clone
+```
+
+This URI is used to:
+- Discover Keycloak's public keys for JWT validation
+- Validate token issuer
+- Retrieve OpenID Connect configuration
+
+<Info>
+The issuer URI follows the pattern: `http://<keycloak-host>:<port>/realms/<realm-name>`
+</Info>
+
+## Verifying the Setup
+
+<Steps>
+  <Step title="Check Realm Configuration">
+    Access the OpenID Connect configuration endpoint:
+    
+    ```bash
+    curl http://localhost:9080/realms/whatsapp-clone/.well-known/openid-configuration
+    ```
+    
+    This should return a JSON response with Keycloak's OAuth2/OIDC endpoints.
+  </Step>
+  
+  <Step title="Test Token Generation">
+    Obtain a token using the Direct Access Grant flow:
+    
+    ```bash
+    curl -X POST http://localhost:9080/realms/whatsapp-clone/protocol/openid-connect/token \
+      -H 'Content-Type: application/x-www-form-urlencoded' \
+      -d 'username=<your-username>' \
+      -d 'password=<your-password>' \
+      -d 'grant_type=password' \
+      -d 'client_id=<your-client-id>'
+    ```
+    
+    You should receive an access token in the response.
+  </Step>
+  
+  <Step title="Test Authenticated Request">
+    Use the token to make an authenticated request to your API:
+    
+    ```bash
+    curl http://localhost:8080/api/... \
+      -H 'Authorization: Bearer <access-token>'
+    ```
+  </Step>
+</Steps>
+
+## Stopping Keycloak
+
+To stop the Keycloak container:
+
+```bash
+docker-compose -f src/main/docker/keycloak.yml down
+```
+
+To stop and remove all data:
+
+```bash
+docker-compose -f src/main/docker/keycloak.yml down -v
+```
+
+## Troubleshooting
+
+### Keycloak Won't Start
+
+- Check if ports 9080 and 9443 are already in use
+- Verify Docker is running: `docker ps`
+- Check Keycloak logs: `docker logs <container-id>`
+
+### Connection Refused
+
+- Ensure Keycloak is fully started (can take 30-60 seconds)
+- Verify the realm name matches: `whatsapp-clone`
+- Check the issuer URI in `application.yml`
+
+### Token Validation Fails
+
+- Verify the issuer URI is accessible from your Spring Boot application
+- Check that the realm name is correct
+- Ensure the token is not expired
+- Verify the client and realm roles are properly configured
+
+## Next Steps
+
+<Card title="OAuth2 Integration" icon="lock" href="/authentication/oauth2">
+  Learn how to integrate OAuth2 authentication in your application
+</Card>

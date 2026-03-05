@@ -1,0 +1,319 @@
+---
+title: 'File Uploads'
+description: 'Handle file uploads with the WhatsApp Clone Backend API'
+---
+
+The WhatsApp Clone Backend supports file uploads up to 100MB for sharing media in messages. This guide explains how to configure and use the file upload functionality.
+
+## File Upload Configuration
+
+The application is configured to accept large file uploads in `application.yml`:
+
+```yaml
+spring:
+  servlet:
+    multipart:
+      enabled: true
+      max-file-size: 100MB
+      max-request-size: 100MB
+```
+
+### Configuration Options
+
+- **enabled**: Enables multipart file upload support
+- **max-file-size**: Maximum size allowed for a single file (100MB)
+- **max-request-size**: Maximum size allowed for the entire request (100MB)
+
+<Note>
+  The 100MB limit applies to both individual files and the total request size. This allows users to share high-quality images, videos, and other media files.
+</Note>
+
+## Sending Messages with Files
+
+The `/api/messages/send` endpoint accepts multipart form data for sending messages with optional file attachments.
+
+### Endpoint Implementation
+
+From `MessageResource.java`:
+
+```java
+@RestController
+@RequestMapping("/api/messages")
+public class MessageResource {
+
+    private final MessageApplicationService messageApplicationService;
+    private ObjectMapper objectMapper = new ObjectMapper();
+
+    @PostMapping(value = "/send", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<RestMessage> send(@RequestPart(value = "file", required = false)
+                                                MultipartFile file,
+                                            @RequestPart("dto") String messageRaw) throws IOException {
+        RestMessage restMessage = objectMapper.readValue(messageRaw, RestMessage.class);
+        if(restMessage.hasMedia()) {
+            restMessage.setMediaAttachment(file.getBytes(), file.getContentType());
+        }
+
+        MessageSendNew messageSendNew = RestMessage.toDomain(restMessage);
+
+        State<Message, String> sendState = messageApplicationService.send(messageSendNew);
+        if(sendState.getStatus().equals(StatusNotification.OK)) {
+            return ResponseEntity.ok(RestMessage.from(sendState.getValue()));
+        } else {
+            ProblemDetail problemDetail = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, sendState.getError());
+            return ResponseEntity.of(problemDetail).build();
+        }
+    }
+}
+```
+
+### Key Implementation Details
+
+<Steps>
+  <Step title="Multipart form data">
+    The endpoint consumes `MULTIPART_FORM_DATA_VALUE` to accept file uploads along with JSON data.
+  </Step>
+  
+  <Step title="Optional file attachment">
+    The `file` parameter is marked as `required = false`, allowing messages to be sent with or without attachments.
+  </Step>
+  
+  <Step title="Message data as JSON string">
+    The message data (`dto`) is sent as a JSON string and parsed using `ObjectMapper`.
+  </Step>
+  
+  <Step title="File processing">
+    If the message has media, the file bytes and content type are extracted and attached to the message:
+    
+    ```java
+    if(restMessage.hasMedia()) {
+        restMessage.setMediaAttachment(file.getBytes(), file.getContentType());
+    }
+    ```
+  </Step>
+</Steps>
+
+## API Usage Examples
+
+### Sending a Message with File
+
+<CodeGroup>
+```bash cURL
+curl -X POST http://localhost:8080/api/messages/send \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
+  -F 'dto={"conversationId":"123e4567-e89b-12d3-a456-426614174000","text":"Check out this image!","hasMedia":true}' \
+  -F 'file=@/path/to/image.jpg'
+```
+
+```javascript JavaScript (Fetch API)
+const formData = new FormData();
+
+const messageDto = {
+  conversationId: '123e4567-e89b-12d3-a456-426614174000',
+  text: 'Check out this image!',
+  hasMedia: true
+};
+
+formData.append('dto', JSON.stringify(messageDto));
+formData.append('file', fileInput.files[0]);
+
+const response = await fetch('http://localhost:8080/api/messages/send', {
+  method: 'POST',
+  headers: {
+    'Authorization': `Bearer ${accessToken}`
+  },
+  body: formData
+});
+
+const result = await response.json();
+```
+
+```python Python (Requests)
+import requests
+import json
+
+url = 'http://localhost:8080/api/messages/send'
+
+message_dto = {
+    'conversationId': '123e4567-e89b-12d3-a456-426614174000',
+    'text': 'Check out this image!',
+    'hasMedia': True
+}
+
+files = {
+    'dto': (None, json.dumps(message_dto), 'application/json'),
+    'file': ('image.jpg', open('/path/to/image.jpg', 'rb'), 'image/jpeg')
+}
+
+headers = {
+    'Authorization': f'Bearer {access_token}'
+}
+
+response = requests.post(url, files=files, headers=headers)
+result = response.json()
+```
+</CodeGroup>
+
+### Sending a Text-Only Message
+
+For messages without files, omit the `file` part:
+
+```bash
+curl -X POST http://localhost:8080/api/messages/send \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
+  -F 'dto={"conversationId":"123e4567-e89b-12d3-a456-426614174000","text":"Hello!","hasMedia":false}'
+```
+
+<Tip>
+  When `hasMedia` is `false`, the `file` parameter is not processed even if provided.
+</Tip>
+
+## Supported File Types
+
+The API accepts any file type. Common media types include:
+
+- **Images**: JPEG, PNG, GIF, WebP
+- **Videos**: MP4, WebM, MOV
+- **Audio**: MP3, WAV, OGG
+- **Documents**: PDF, DOCX, XLSX
+
+The content type is automatically detected from the uploaded file and stored with the message.
+
+## Request Validation
+
+### File Size Limits
+
+Requests exceeding the 100MB limit will fail with an error:
+
+```json
+{
+  "type": "about:blank",
+  "title": "Payload Too Large",
+  "status": 413,
+  "detail": "Maximum upload size exceeded"
+}
+```
+
+### Required Fields
+
+The `dto` parameter is required and must contain valid JSON:
+
+```json
+{
+  "conversationId": "uuid",
+  "text": "message text",
+  "hasMedia": true
+}
+```
+
+<Warning>
+  If `hasMedia` is `true` but no file is provided, the request may fail during message processing.
+</Warning>
+
+## Response Format
+
+### Success Response
+
+On successful upload, the API returns the created message:
+
+```json
+{
+  "id": "123e4567-e89b-12d3-a456-426614174001",
+  "conversationId": "123e4567-e89b-12d3-a456-426614174000",
+  "text": "Check out this image!",
+  "hasMedia": true,
+  "mediaUrl": "/api/media/123e4567-e89b-12d3-a456-426614174001",
+  "mediaType": "image/jpeg",
+  "sentAt": "2026-03-05T10:30:00Z",
+  "senderId": "user-uuid"
+}
+```
+
+### Error Response
+
+If the message fails to send, the API returns a problem detail:
+
+```json
+{
+  "type": "about:blank",
+  "title": "Bad Request",
+  "status": 400,
+  "detail": "Error description from the service"
+}
+```
+
+## Security Considerations
+
+<Steps>
+  <Step title="Authentication required">
+    All file upload requests must include a valid OAuth2 access token:
+    
+    ```yaml
+    spring:
+      security:
+        oauth2:
+          resourceserver:
+            jwt:
+              issuer-uri: http://localhost:9080/realms/whatsapp-clone
+    ```
+  </Step>
+  
+  <Step title="File validation">
+    Implement file type validation in your client application before upload to prevent malicious files.
+  </Step>
+  
+  <Step title="Virus scanning">
+    For production deployments, consider integrating virus scanning for uploaded files.
+  </Step>
+  
+  <Step title="Storage security">
+    Ensure uploaded files are stored securely with appropriate access controls.
+  </Step>
+</Steps>
+
+## Adjusting Upload Limits
+
+To change the maximum file size, modify `application.yml`:
+
+```yaml
+spring:
+  servlet:
+    multipart:
+      max-file-size: 50MB      # Reduce to 50MB
+      max-request-size: 50MB
+```
+
+Or use environment variables:
+
+```bash
+export SPRING_SERVLET_MULTIPART_MAX_FILE_SIZE=50MB
+export SPRING_SERVLET_MULTIPART_MAX_REQUEST_SIZE=50MB
+```
+
+<Note>
+  After changing these settings, restart the application for the changes to take effect.
+</Note>
+
+## Troubleshooting
+
+### "Maximum upload size exceeded" Error
+
+- Verify the file size is under 100MB
+- Check that both `max-file-size` and `max-request-size` are configured correctly
+- Ensure your reverse proxy (nginx, Apache) also allows large uploads
+
+### "Required request part 'dto' is not present"
+
+- Verify you're sending the `dto` parameter as part of the multipart request
+- Ensure the `dto` content type is `application/json` or the value is a valid JSON string
+
+### File Not Attached to Message
+
+- Verify `hasMedia` is set to `true` in the message DTO
+- Check that the `file` parameter name matches `file` (case-sensitive)
+- Ensure the file input is not empty
+
+### Authentication Errors
+
+- Verify your OAuth2 token is valid and not expired
+- Check that the token is included in the `Authorization` header as `Bearer {token}`
+- Ensure the Keycloak issuer URI is correctly configured

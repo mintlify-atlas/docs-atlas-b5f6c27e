@@ -1,0 +1,91 @@
+---
+title: "Get Authenticated User"
+description: "Retrieve the authenticated user's information with optional sync"
+---
+
+## Endpoint
+
+<ParamField path="method" type="string" default="GET">
+  GET
+</ParamField>
+
+<ParamField path="endpoint" type="string">
+  /api/users/get-authenticated-user
+</ParamField>
+
+## Description
+
+Retrieves the currently authenticated user's information. Supports forcing a resync with the authentication provider to ensure the latest user data is returned.
+
+## Query Parameters
+
+<ParamField query="forceResync" type="boolean" required>
+  Forces a resynchronization of user data with the authentication provider.
+  - `true`: Sync user data before returning
+  - `false`: Return cached user data
+</ParamField>
+
+## Authentication
+
+This endpoint requires JWT authentication. The user's identity is extracted from the JWT token provided in the Authorization header.
+
+## Response
+
+Returns a `RestUser` object containing the authenticated user's details.
+
+<ResponseField name="publicId" type="UUID">
+  Unique public identifier for the user
+</ResponseField>
+
+<ResponseField name="firstName" type="string">
+  User's first name
+</ResponseField>
+
+<ResponseField name="lastName" type="string">
+  User's last name
+</ResponseField>
+
+<ResponseField name="email" type="string">
+  User's email address
+</ResponseField>
+
+<ResponseField name="imageUrl" type="string">
+  URL to the user's profile image (optional)
+</ResponseField>
+
+<ResponseField name="authorities" type="array">
+  Set of authorities/roles assigned to the user
+  
+  <ResponseField name="name" type="string">
+    Authority name
+  </ResponseField>
+</ResponseField>
+
+## Example Request
+
+```bash
+curl -X GET "http://localhost:8080/api/users/get-authenticated-user?forceResync=true" \
+  -H "Authorization: Bearer YOUR_JWT_TOKEN" \
+  -H "Content-Type: application/json"
+```
+
+## Example Response
+
+```json
+{
+  "publicId": "123e4567-e89b-12d3-a456-426614174000",
+  "firstName": "John",
+  "lastName": "Doe",
+  "email": "john.doe@example.com",
+  "imageUrl": "https://example.com/images/profile.jpg",
+  "authorities": [
+    {
+      "name": "ROLE_USER"
+    }
+  ]
+}
+```
+
+## Implementation Details
+
+This endpoint is implemented in `UsersResource.java:32-38` and uses the `UsersApplicationService` to retrieve and optionally sync user data from the authentication provider.

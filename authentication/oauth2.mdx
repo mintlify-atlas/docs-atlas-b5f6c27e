@@ -1,0 +1,515 @@
+---
+title: "OAuth2 Integration"
+description: "Learn how OAuth2 resource server configuration works in WhatsApp Clone Backend"
+---
+
+The WhatsApp Clone Backend implements OAuth2 authentication as a **resource server**, validating JWT tokens issued by Keycloak and extracting user information and roles from token claims.
+
+## Resource Server Configuration
+
+The application uses Spring Security's OAuth2 resource server support, configured in `SecurityConfiguration.java`:
+
+```java
+@Configuration
+@EnableWebSecurity
+public class SecurityConfiguration {
+
+    @Bean
+    public SecurityFilterChain configure(HttpSecurity http) throws Exception {
+        http.authorizeHttpRequests(authorize ->
+                        authorize.requestMatchers(HttpMethod.GET, "assets/*").permitAll()
+                                .requestMatchers("/api/**").authenticated())
+                .csrf(AbstractHttpConfigurer::disable)
+                .oauth2ResourceServer(oauth2 ->
+                        oauth2.jwt(jwt ->
+                                jwt.jwtAuthenticationConverter(new KeycloakJwtAuthenticationConverter())));
+
+        return http.build();
+    }
+}
+```
+
+### Key Configuration Points
+
+<Steps>
+  <Step title="Request Authorization">
+    - Public access: Static assets under `assets/*` (GET requests only)
+    - Protected: All endpoints under `/api/**` require authentication
+  </Step>
+  
+  <Step title="CSRF Protection">
+    CSRF is disabled because the API uses stateless JWT authentication, making CSRF attacks ineffective.
+  </Step>
+  
+  <Step title="OAuth2 Resource Server">
+    Configures the application as an OAuth2 resource server that validates JWT tokens.
+  </Step>
+  
+  <Step title="JWT Authentication Converter">
+    Uses a custom `KeycloakJwtAuthenticationConverter` to extract roles from Keycloak-specific JWT claims.
+  </Step>
+</Steps>
+
+## JWT Token Flow
+
+Here's how JWT authentication works in the application:
+
+```mermaid
+sequenceDiagram
+    participant Client
+    participant API
+    participant Spring Security
+    participant Keycloak
+    
+    Client->>API: Request with JWT token
+    API->>Spring Security: Extract token from Authorization header
+    Spring Security->>Keycloak: Validate token signature (via issuer-uri)
+    Keycloak-->>Spring Security: Token validation result
+    Spring Security->>Spring Security: Extract claims using KeycloakJwtAuthenticationConverter
+    Spring Security->>API: Create Authentication context
+    API-->>Client: Response (200 OK or 401 Unauthorized)
+```
+
+## Keycloak JWT Authentication Converter
+
+The custom converter extracts Keycloak realm roles from JWT tokens and converts them to Spring Security authorities:
+
+```java
+public class KeycloakJwtAuthenticationConverter implements Converter<Jwt, AbstractAuthenticationToken> {
+
+    @Override
+    public AbstractAuthenticationToken convert(@NonNull Jwt source) {
+        return new JwtAuthenticationToken(source,
+                Stream.concat(new JwtGrantedAuthoritiesConverter().convert(source).stream(),
+                        extractResourceRoles(source).stream()).collect(Collectors.toSet()));
+    }
+
+    private Collection<? extends GrantedAuthority> extractResourceRoles(Jwt jwt) {
+        return AuthenticatedUser.extractRolesFromToken(jwt).stream()
+                .map(SimpleGrantedAuthority::new)
+                .collect(Collectors.toSet());
+    }
+}
+```
+
+### Role Extraction Process
+
+The `AuthenticatedUser.extractRolesFromToken()` method extracts roles from the JWT's `realm_access` claim:
+
+```java
+public static List<String> extractRolesFromToken(Jwt jwtToken) {
+    LinkedTreeMap<String, List<String>> realmAccess =
+            (LinkedTreeMap<String, List<String>>) jwtToken.getClaims().get("realm_access");
+    return realmAccess.get("roles").stream().filter(role -> role.contains("ROLE_")).toList();
+}
+```
+
+<Info>
+Only roles containing the `ROLE_` prefix are extracted from the JWT. This ensures that only application-specific roles are considered.
+</Info>
+
+### JWT Token Structure
+
+A typical JWT token from Keycloak contains:
+
+```json
+{
+  "exp": 1709654321,
+  "iat": 1709654021,
+  "jti": "abc123-def456-ghi789",
+  "iss": "http://localhost:9080/realms/whatsapp-clone",
+  "sub": "user-uuid",
+  "email": "user@example.com",
+  "realm_access": {
+    "roles": [
+      "ROLE_USER",
+      "ROLE_ADMIN",
+      "offline_access",
+      "uma_authorization"
+    ]
+  }
+}
+```
+
+The converter extracts `ROLE_USER` and `ROLE_ADMIN` from this token.
+
+## Making Authenticated Requests
+
+### Client-Side Request
+
+Clients must include the JWT token in the `Authorization` header using the Bearer scheme:
+
+<CodeGroup>
+
+```bash cURL
+curl http://localhost:8080/api/conversations \
+  -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9..."
+```
+
+```javascript JavaScript/Fetch
+fetch('http://localhost:8080/api/conversations', {
+  headers: {
+    'Authorization': `Bearer ${accessToken}`
+  }
+})
+.then(response => response.json())
+.then(data => console.log(data));
+```
+
+```typescript Angular/HttpClient
+import { HttpClient, HttpHeaders } from '@angular/common/http';
+
+const headers = new HttpHeaders({
+  'Authorization': `Bearer ${accessToken}`
+});
+
+this.http.get('http://localhost:8080/api/conversations', { headers })
+  .subscribe(data => console.log(data));
+```
+
+```java Java/RestTemplate
+RestTemplate restTemplate = new RestTemplate();
+
+HttpHeaders headers = new HttpHeaders();
+headers.setBearerAuth(accessToken);
+
+HttpEntity<String> entity = new HttpEntity<>(headers);
+
+ResponseEntity<String> response = restTemplate.exchange(
+    "http://localhost:8080/api/conversations",
+    HttpMethod.GET,
+    entity,
+    String.class
+);
+```
+
+</CodeGroup>
+
+### Server-Side: Accessing Authenticated User
+
+Inside your application code, use the `AuthenticatedUser` utility class to access user information:
+
+```java
+import fr.codecake.whatsappclone.shared.authentication.application.AuthenticatedUser;
+import fr.codecake.whatsappclone.shared.authentication.domain.Username;
+import fr.codecake.whatsappclone.shared.authentication.domain.Roles;
+import fr.codecake.whatsappclone.shared.authentication.domain.Role;
+
+// Get the authenticated user's username (email)
+Username username = AuthenticatedUser.username();
+String email = username.get(); // Returns the user's email
+
+// Get the authenticated user's roles
+Roles roles = AuthenticatedUser.roles();
+
+// Check if user has specific role
+if (roles.hasRole(Role.ADMIN)) {
+    // Admin-only logic
+}
+
+// Get all token attributes
+Map<String, Object> attributes = AuthenticatedUser.attributes();
+```
+
+### Optional Username Handling
+
+For endpoints that may or may not require authentication:
+
+```java
+import java.util.Optional;
+
+Optional<Username> optionalUsername = AuthenticatedUser.optionalUsername();
+
+if (optionalUsername.isPresent()) {
+    // User is authenticated
+    String email = optionalUsername.get().get();
+} else {
+    // User is not authenticated
+}
+```
+
+## Error Handling
+
+### Authentication Exceptions
+
+The authentication layer defines specific exceptions:
+
+```java
+try {
+    Username username = AuthenticatedUser.username();
+    // Use username
+} catch (NotAuthenticatedUserException e) {
+    // User is not authenticated
+    // Return 401 Unauthorized
+} catch (UnknownAuthenticationException e) {
+    // Unknown authentication scheme
+    // Return 500 Internal Server Error
+}
+```
+
+### HTTP Status Codes
+
+Spring Security automatically handles authentication errors:
+
+- **401 Unauthorized**: Missing or invalid JWT token
+- **403 Forbidden**: Valid token but insufficient permissions (future role-based access control)
+
+## Role-Based Access Control
+
+### Domain Model
+
+The application defines roles in the `Role` enum:
+
+```java
+public enum Role {
+  ADMIN,
+  USER,
+  ANONYMOUS,
+  UNKNOWN;
+
+  private static final String PREFIX = "ROLE_";
+  
+  public String key() {
+    return PREFIX + name();
+  }
+  
+  public static Role from(String role) {
+    return ROLES.getOrDefault(role, UNKNOWN);
+  }
+}
+```
+
+### Roles Collection
+
+The `Roles` record provides convenient methods for role management:
+
+```java
+public record Roles(Set<Role> roles) {
+  
+  public boolean hasRole() {
+    return !roles.isEmpty();
+  }
+  
+  public boolean hasRole(Role role) {
+    return roles.contains(role);
+  }
+  
+  public Stream<Role> stream() {
+    return get().stream();
+  }
+}
+```
+
+### Implementing Role Checks
+
+```java
+Roles userRoles = AuthenticatedUser.roles();
+
+// Check if user has any roles
+if (!userRoles.hasRole()) {
+    throw new UnauthorizedException("User has no assigned roles");
+}
+
+// Check for specific role
+if (userRoles.hasRole(Role.ADMIN)) {
+    // Allow admin operation
+} else {
+    throw new ForbiddenException("Admin role required");
+}
+
+// Iterate over all roles
+userRoles.stream().forEach(role -> {
+    System.out.println("User has role: " + role.key());
+});
+```
+
+## Username Handling
+
+The `Username` record provides type-safe username handling:
+
+```java
+public record Username(String username) {
+  public Username {
+    Assert.field("username", username).notBlank().maxLength(100);
+  }
+  
+  public String get() {
+    return username();
+  }
+  
+  public static Optional<Username> of(String username) {
+    return Optional.ofNullable(username)
+        .filter(StringUtils::isNotBlank)
+        .map(Username::new);
+  }
+}
+```
+
+### Validation
+
+The `Username` record automatically validates that:
+- The username is not blank
+- The username does not exceed 100 characters
+
+<Warning>
+The application uses the `email` claim from the JWT as the username. Ensure your Keycloak realm is configured to include the email in JWT tokens.
+</Warning>
+
+## Configuration Reference
+
+### Application Properties
+
+The OAuth2 resource server is configured via `application.yml`:
+
+```yaml
+spring:
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: http://localhost:9080/realms/whatsapp-clone
+```
+
+### Configuration Properties Explained
+
+- `issuer-uri`: The Keycloak realm URI used for:
+  - JWT signature validation
+  - OpenID Connect discovery
+  - Token issuer verification
+
+<Info>
+Spring Security automatically discovers the JWK Set URI and other OAuth2 endpoints using the `issuer-uri` via the OpenID Connect discovery mechanism.
+</Info>
+
+## Testing Authentication
+
+### Unit Testing with Mock JWT
+
+```java
+import org.springframework.security.test.context.support.WithMockUser;
+
+@Test
+@WithMockUser(username = "user@example.com", roles = {"USER"})
+void testWithAuthenticatedUser() {
+    Username username = AuthenticatedUser.username();
+    assertEquals("user@example.com", username.get());
+}
+```
+
+### Integration Testing with Real JWT
+
+```java
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+class AuthenticationIntegrationTest {
+    
+    @Autowired
+    private TestRestTemplate restTemplate;
+    
+    @Test
+    void testAuthenticatedEndpoint() {
+        String token = obtainTokenFromKeycloak(); // Helper method
+        
+        HttpHeaders headers = new HttpHeaders();
+        headers.setBearerAuth(token);
+        
+        var response = restTemplate.exchange(
+            "/api/conversations",
+            HttpMethod.GET,
+            new HttpEntity<>(headers),
+            String.class
+        );
+        
+        assertEquals(200, response.getStatusCodeValue());
+    }
+}
+```
+
+## Security Best Practices
+
+<Steps>
+  <Step title="Token Storage">
+    Store JWT tokens securely on the client side:
+    - Use `httpOnly` cookies for web applications
+    - Never store tokens in localStorage if XSS is a concern
+    - Use secure storage mechanisms on mobile apps
+  </Step>
+  
+  <Step title="Token Expiration">
+    Implement token refresh logic:
+    - Access tokens should have short expiration times (5-15 minutes)
+    - Use refresh tokens to obtain new access tokens
+    - Handle token expiration gracefully in the UI
+  </Step>
+  
+  <Step title="HTTPS in Production">
+    Always use HTTPS in production:
+    - Protects tokens in transit
+    - Prevents man-in-the-middle attacks
+    - Update `issuer-uri` to use `https://` in production
+  </Step>
+  
+  <Step title="Validate Token Claims">
+    The application automatically validates:
+    - Token signature
+    - Token expiration (`exp` claim)
+    - Token issuer (`iss` claim)
+  </Step>
+</Steps>
+
+## Troubleshooting
+
+### 401 Unauthorized Responses
+
+**Cause**: Invalid or missing JWT token
+
+**Solutions**:
+- Verify the token is included in the `Authorization` header
+- Check the token format: `Bearer <token>`
+- Ensure the token has not expired
+- Verify the issuer URI matches your Keycloak configuration
+
+### 403 Forbidden Responses
+
+**Cause**: Valid token but insufficient permissions
+
+**Solutions**:
+- Check that the user has the required roles in Keycloak
+- Verify roles are properly configured with the `ROLE_` prefix
+- Ensure the `KeycloakJwtAuthenticationConverter` is correctly extracting roles
+
+### Token Validation Failures
+
+**Cause**: Unable to validate token signature
+
+**Solutions**:
+- Verify the `issuer-uri` is accessible from your application
+- Check that the realm name is correct: `whatsapp-clone`
+- Ensure Keycloak is running and accessible
+- Check network connectivity to Keycloak
+
+### Roles Not Extracted
+
+**Cause**: Roles not found in JWT token
+
+**Solutions**:
+- Verify roles are assigned to the user in Keycloak
+- Check that roles have the `ROLE_` prefix
+- Examine the JWT token claims (decode at jwt.io)
+- Ensure the `realm_access` claim contains the roles
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Authentication Overview" icon="shield" href="/authentication/overview">
+    Review the authentication architecture
+  </Card>
+  <Card title="Keycloak Setup" icon="key" href="/authentication/keycloak-setup">
+    Configure Keycloak for development
+  </Card>
+</CardGroup>

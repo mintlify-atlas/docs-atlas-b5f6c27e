@@ -1,0 +1,206 @@
+---
+title: 'Send Message'
+description: 'Send a text or media message to a conversation'
+---
+
+## Endpoint
+
+<RequestExample>
+
+```bash Text Message
+curl -X POST https://api.example.com/api/messages/send \
+  -H "Authorization: Bearer YOUR_TOKEN" \
+  -F 'dto={"textContent":"Hello, how are you?","conversationId":"123e4567-e89b-12d3-a456-426614174000","type":"TEXT"}'
+```
+
+```bash Image Message
+curl -X POST https://api.example.com/api/messages/send \
+  -H "Authorization: Bearer YOUR_TOKEN" \
+  -F 'file=@/path/to/image.jpg' \
+  -F 'dto={"textContent":"Check out this photo!","conversationId":"123e4567-e89b-12d3-a456-426614174000","type":"PICTURE"}'
+```
+
+```bash Video Message
+curl -X POST https://api.example.com/api/messages/send \
+  -H "Authorization: Bearer YOUR_TOKEN" \
+  -F 'file=@/path/to/video.mp4' \
+  -F 'dto={"textContent":"Here is the video","conversationId":"123e4567-e89b-12d3-a456-426614174000","type":"VIDEO"}'
+```
+
+```bash Audio Message
+curl -X POST https://api.example.com/api/messages/send \
+  -H "Authorization: Bearer YOUR_TOKEN" \
+  -F 'file=@/path/to/audio.mp3' \
+  -F 'dto={"textContent":"Voice message","conversationId":"123e4567-e89b-12d3-a456-426614174000","type":"AUDIO"}'
+```
+
+</RequestExample>
+
+<span className="theme-doc-version-badge badge badge--secondary">POST</span> `/api/messages/send`
+
+Send a message to a conversation. Supports text messages and media attachments (images, videos, audio).
+
+**Content-Type:** `multipart/form-data`
+
+## Implementation
+
+```java MessageResource.java
+@PostMapping(value = "/send", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+public ResponseEntity<RestMessage> send(@RequestPart(value = "file", required = false)
+                                            MultipartFile file,
+                                        @RequestPart("dto") String messageRaw) throws IOException {
+    RestMessage restMessage = objectMapper.readValue(messageRaw, RestMessage.class);
+    if(restMessage.hasMedia()) {
+        restMessage.setMediaAttachment(file.getBytes(), file.getContentType());
+    }
+
+    MessageSendNew messageSendNew = RestMessage.toDomain(restMessage);
+
+    State<Message, String> sendState = messageApplicationService.send(messageSendNew);
+    if(sendState.getStatus().equals(StatusNotification.OK)) {
+        return ResponseEntity.ok(RestMessage.from(sendState.getValue()));
+    } else {
+        ProblemDetail problemDetail = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, sendState.getError());
+        return ResponseEntity.of(problemDetail).build();
+    }
+}
+```
+
+## Request Parts
+
+### file (optional)
+
+<ParamField body="file" type="MultipartFile" required={false}>
+  The media file to attach to the message. Required when `type` is `PICTURE`, `VIDEO`, or `AUDIO`.
+  
+  **Maximum file size:** 100MB
+  
+  **Supported MIME types:**
+  - Images: `image/jpeg`, `image/png`, `image/gif`, `image/webp`
+  - Videos: `video/mp4`, `video/webm`, `video/quicktime`
+  - Audio: `audio/mpeg`, `audio/wav`, `audio/ogg`, `audio/aac`
+</ParamField>
+
+### dto (required)
+
+<ParamField body="dto" type="JSON string" required>
+  JSON string containing the message data. Must be a valid JSON representation of the RestMessage object.
+</ParamField>
+
+#### RestMessage JSON Fields
+
+<ParamField body="textContent" type="string" required>
+  The text content of the message. Can be used alone for text messages or as a caption for media messages.
+</ParamField>
+
+<ParamField body="conversationId" type="UUID" required>
+  The unique identifier of the conversation to send the message to.
+  
+  Example: `"123e4567-e89b-12d3-a456-426614174000"`
+</ParamField>
+
+<ParamField body="type" type="MessageType" required>
+  The type of message being sent.
+  
+  **Allowed values:**
+  - `TEXT` - Text-only message
+  - `PICTURE` - Image message (requires `file` part)
+  - `VIDEO` - Video message (requires `file` part)
+  - `AUDIO` - Audio message (requires `file` part)
+</ParamField>
+
+## Response
+
+<ResponseField name="textContent" type="string">
+  The text content of the sent message.
+</ResponseField>
+
+<ResponseField name="sendDate" type="Instant">
+  The timestamp when the message was sent (ISO 8601 format).
+  
+  Example: `"2024-03-15T10:30:45.123Z"`
+</ResponseField>
+
+<ResponseField name="state" type="MessageSendState">
+  The current state of the message.
+  
+  **Possible values:**
+  - `TO_SEND` - Message queued for sending
+  - `SENT` - Message successfully sent
+  - `RECEIVED` - Message received by recipient
+  - `READ` - Message read by recipient
+</ResponseField>
+
+<ResponseField name="publicId" type="UUID">
+  The unique identifier of the sent message.
+</ResponseField>
+
+<ResponseField name="conversationId" type="UUID">
+  The conversation identifier this message belongs to.
+</ResponseField>
+
+<ResponseField name="type" type="MessageType">
+  The type of the message (`TEXT`, `PICTURE`, `VIDEO`, or `AUDIO`).
+</ResponseField>
+
+<ResponseField name="mediaContent" type="byte[]">
+  The media content as a byte array. Only present when `type` is not `TEXT`.
+</ResponseField>
+
+<ResponseField name="mimeType" type="string">
+  The MIME type of the media content. Only present when `type` is not `TEXT`.
+  
+  Example: `"image/jpeg"`
+</ResponseField>
+
+<ResponseField name="senderId" type="UUID">
+  The unique identifier of the user who sent the message.
+</ResponseField>
+
+## Response Examples
+
+<ResponseExample>
+
+```json 200 OK - Text Message
+{
+  "textContent": "Hello, how are you?",
+  "sendDate": "2024-03-15T10:30:45.123Z",
+  "state": "SENT",
+  "publicId": "987e6543-e21b-12d3-a456-426614174111",
+  "conversationId": "123e4567-e89b-12d3-a456-426614174000",
+  "type": "TEXT",
+  "senderId": "456e7890-e12b-34d5-a678-901234567890"
+}
+```
+
+```json 200 OK - Image Message
+{
+  "textContent": "Check out this photo!",
+  "sendDate": "2024-03-15T10:35:22.456Z",
+  "state": "SENT",
+  "publicId": "111e2222-e33b-44d5-a666-777788889999",
+  "conversationId": "123e4567-e89b-12d3-a456-426614174000",
+  "type": "PICTURE",
+  "mimeType": "image/jpeg",
+  "senderId": "456e7890-e12b-34d5-a678-901234567890"
+}
+```
+
+```json 400 Bad Request
+{
+  "type": "about:blank",
+  "title": "Bad Request",
+  "status": 400,
+  "detail": "Invalid conversation ID or user not authorized"
+}
+```
+
+</ResponseExample>
+
+## Notes
+
+- The `file` part is **required** for `PICTURE`, `VIDEO`, and `AUDIO` message types
+- The `file` part should be **omitted** for `TEXT` message types
+- Maximum file size is **100MB**
+- The authenticated user must be a member of the specified conversation
+- Media content in the response may be truncated; use dedicated media retrieval endpoints for full content

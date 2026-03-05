@@ -1,0 +1,198 @@
+---
+title: API Overview
+description: Comprehensive guide to the WhatsApp Clone Backend REST API
+---
+
+The WhatsApp Clone Backend provides a RESTful API for managing conversations, messages, and users. All endpoints are secured with OAuth 2.0 JWT authentication via Keycloak.
+
+## Base URL
+
+The API is available at:
+
+```bash
+http://localhost:8080/api
+```
+
+<Note>
+  All API endpoints require authentication unless explicitly stated otherwise. See the [API Authentication](/api/authentication) guide for details.
+</Note>
+
+## API Endpoints by Category
+
+### Conversations
+
+Manage conversations between users.
+
+<CardGroup cols={2}>
+  <Card title="Get All Conversations" icon="list">
+    `GET /api/conversations`
+    
+    Retrieve all conversations for the authenticated user with pagination support.
+  </Card>
+  
+  <Card title="Create Conversation" icon="plus">
+    `POST /api/conversations`
+    
+    Create a new conversation with specified members.
+  </Card>
+  
+  <Card title="Get Conversation by ID" icon="message">
+    `GET /api/conversations/get-one-by-public-id`
+    
+    Retrieve a specific conversation by its public ID.
+  </Card>
+  
+  <Card title="Delete Conversation" icon="trash">
+    `DELETE /api/conversations`
+    
+    Delete a conversation by its public ID.
+  </Card>
+  
+  <Card title="Mark as Read" icon="check">
+    `POST /api/conversations/mark-as-read`
+    
+    Mark all messages in a conversation as read.
+  </Card>
+</CardGroup>
+
+### Messages
+
+Send and manage messages within conversations.
+
+<CardGroup cols={1}>
+  <Card title="Send Message" icon="paper-plane">
+    `POST /api/messages/send`
+    
+    Send a new message with optional media attachment (supports text, images, videos, and audio).
+  </Card>
+</CardGroup>
+
+### Users
+
+Manage user information and search for users.
+
+<CardGroup cols={2}>
+  <Card title="Get Authenticated User" icon="user">
+    `GET /api/users/get-authenticated-user`
+    
+    Retrieve the currently authenticated user's profile.
+  </Card>
+  
+  <Card title="Search Users" icon="search">
+    `GET /api/users/search`
+    
+    Search for users by query string with pagination.
+  </Card>
+  
+  <Card title="Get Last Seen" icon="clock">
+    `GET /api/users/get-last-seen`
+    
+    Retrieve the last seen timestamp for a specific user.
+  </Card>
+</CardGroup>
+
+## Common Response Patterns
+
+The API uses consistent response patterns across all endpoints.
+
+### Success Response
+
+Successful requests return HTTP 200 with the requested data:
+
+```json
+{
+  "publicId": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+  "name": "Team Discussion",
+  "members": [...],
+  "messages": [...]
+}
+```
+
+### Error Response
+
+Errors follow the RFC 7807 Problem Details format:
+
+```json
+{
+  "type": "about:blank",
+  "title": "Bad Request",
+  "status": 400,
+  "detail": "Not allowed to create conversation",
+  "instance": "/api/conversations"
+}
+```
+
+<Warning>
+  All error responses include a `detail` field with a human-readable error message describing what went wrong.
+</Warning>
+
+## HTTP Status Codes
+
+The API uses standard HTTP status codes:
+
+| Status Code | Description |
+|------------|-------------|
+| `200 OK` | Request successful |
+| `400 Bad Request` | Invalid request parameters or business logic error |
+| `401 Unauthorized` | Missing or invalid authentication token |
+| `403 Forbidden` | Authenticated but not authorized for this resource |
+| `404 Not Found` | Resource not found |
+| `500 Internal Server Error` | Server-side error |
+
+## Pagination
+
+Endpoints that return lists support Spring Data pagination:
+
+```bash
+GET /api/conversations?page=0&size=20&sort=sendDate,desc
+```
+
+**Parameters:**
+- `page` - Page number (zero-based, default: 0)
+- `size` - Items per page (default: 20)
+- `sort` - Sort field and direction (e.g., `sendDate,desc`)
+
+## Data Types
+
+### UUID Format
+
+All entity identifiers use UUID format:
+
+```json
+"publicId": "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+```
+
+### Timestamp Format
+
+Timestamps use ISO 8601 format with UTC timezone:
+
+```json
+"sendDate": "2026-03-05T10:30:00.000Z"
+```
+
+### Message Types
+
+Messages support multiple content types:
+
+- `TEXT` - Plain text messages
+- `IMAGE` - Image attachments
+- `VIDEO` - Video attachments
+- `AUDIO` - Audio attachments
+
+## File Uploads
+
+The API supports file uploads up to 100MB using multipart/form-data:
+
+```bash
+Content-Type: multipart/form-data; boundary=----WebKitFormBoundary
+```
+
+<Note>
+  Maximum file size: 100MB. Supported for message media attachments.
+</Note>
+
+## Security
+
+All `/api/**` endpoints require OAuth 2.0 JWT authentication. The API validates tokens issued by Keycloak and extracts user roles from the `realm_access.roles` claim.
+
+See the [API Authentication](/api/authentication) guide for complete authentication details.

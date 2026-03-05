@@ -1,0 +1,338 @@
+---
+title: 'Docker Deployment'
+description: 'Deploy WhatsApp Clone Backend using Docker and Docker Compose'
+---
+
+The WhatsApp Clone Backend can be deployed using Docker for both local development and production environments.
+
+## Docker Compose Setup
+
+The project includes a `compose.yaml` file that defines the required services:
+
+```yaml
+services:
+  postgres:
+    image: 'postgres:latest'
+    volumes:
+      - ~/volumes/codecake/postgresql/:/var/lib/postgresql/data
+    environment:
+      - POSTGRES_PASSWORD=codecake
+      - POSTGRES_USER=codecake
+    ports:
+      - 127.0.0.1:5432:5432
+```
+
+## Running with Docker Compose
+
+<Steps>
+  <Step title="Start all services">
+    Start the PostgreSQL database:
+    
+    ```bash
+    docker-compose up -d
+    ```
+    
+    This will start PostgreSQL in the background.
+  </Step>
+  
+  <Step title="Build the application">
+    Build the Spring Boot application:
+    
+    ```bash
+    ./mvnw clean package -DskipTests
+    ```
+  </Step>
+  
+  <Step title="Run the application">
+    Run the application using Docker or directly with Java:
+    
+    ```bash
+    java -jar target/*.jar
+    ```
+    
+    The application will start on port 8080.
+  </Step>
+  
+  <Step title="Verify deployment">
+    Check that all services are running:
+    
+    ```bash
+    docker-compose ps
+    curl http://localhost:8080/actuator/health
+    ```
+  </Step>
+</Steps>
+
+## Keycloak for Authentication
+
+The project includes a Keycloak configuration for OAuth2/OIDC authentication in `src/main/docker/keycloak.yml`:
+
+```yaml
+version: '3.8'
+services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:24.0.4
+    command: 'start-dev'
+    volumes:
+      - ./keycloak-realm-config:/opt/keycloak/data/import
+    environment:
+      - KC_DB=dev-file
+      - KEYCLOAK_ADMIN=admin
+      - KEYCLOAK_ADMIN_PASSWORD=admin
+      - KC_FEATURES=scripts
+      - KC_HTTP_PORT=9080
+      - KC_HTTPS_PORT=9443
+    ports:
+      - '127.0.0.1:9080:9080'
+      - '127.0.0.1:9443:9443'
+```
+
+<Note>
+  This Keycloak configuration is intended for development purposes. You must harden it for production use.
+</Note>
+
+### Starting Keycloak
+
+Start Keycloak separately using its dedicated compose file:
+
+```bash
+docker-compose -f src/main/docker/keycloak.yml up -d
+```
+
+Keycloak will be available at:
+- HTTP: `http://localhost:9080`
+- Admin Console: `http://localhost:9080/admin`
+- Admin credentials: `admin` / `admin`
+
+## Environment Variables
+
+Configure the application using environment variables:
+
+### Database Configuration
+
+```bash
+SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/whatsappclone
+SPRING_DATASOURCE_USERNAME=codecake
+SPRING_DATASOURCE_PASSWORD=codecake
+```
+
+### OAuth2 Configuration
+
+```bash
+SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI=http://keycloak:9080/realms/whatsapp-clone
+```
+
+<Note>
+  When running in Docker, use service names (like `postgres`, `keycloak`) instead of `localhost` for inter-container communication.
+</Note>
+
+### Application Configuration
+
+```bash
+SERVER_PORT=8080
+SPRING_PROFILES_ACTIVE=prod
+LOGGING_LEVEL_ROOT=INFO
+```
+
+## Production Deployment Best Practices
+
+<Steps>
+  <Step title="Use specific image tags">
+    Avoid using `latest` tags in production. Pin specific versions:
+    
+    ```yaml
+    services:
+      postgres:
+        image: 'postgres:16.2'
+    ```
+  </Step>
+  
+  <Step title="Externalize configuration">
+    Store sensitive configuration in environment variables or secrets management:
+    
+    ```yaml
+    environment:
+      - POSTGRES_PASSWORD=${DB_PASSWORD}
+      - POSTGRES_USER=${DB_USER}
+    ```
+  </Step>
+  
+  <Step title="Configure resource limits">
+    Set memory and CPU limits for containers:
+    
+    ```yaml
+    services:
+      postgres:
+        deploy:
+          resources:
+            limits:
+              memory: 2G
+              cpus: '2'
+            reservations:
+              memory: 1G
+              cpus: '1'
+    ```
+  </Step>
+  
+  <Step title="Use named volumes">
+    For production, use named Docker volumes instead of bind mounts:
+    
+    ```yaml
+    volumes:
+      postgres_data:
+    
+    services:
+      postgres:
+        volumes:
+          - postgres_data:/var/lib/postgresql/data
+    ```
+  </Step>
+  
+  <Step title="Enable health checks">
+    Add health checks to ensure services are healthy:
+    
+    ```yaml
+    services:
+      postgres:
+        healthcheck:
+          test: ["CMD-SHELL", "pg_isready -U codecake"]
+          interval: 10s
+          timeout: 5s
+          retries: 5
+    ```
+  </Step>
+</Steps>
+
+## Docker Network Configuration
+
+By default, Docker Compose creates a network for all services. Ensure the application can communicate with PostgreSQL:
+
+<CodeGroup>
+```yaml compose.yaml
+services:
+  postgres:
+    networks:
+      - backend
+  
+  app:
+    networks:
+      - backend
+
+networks:
+  backend:
+    driver: bridge
+```
+
+```bash Environment Variables
+SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/whatsappclone
+```
+</CodeGroup>
+
+## Monitoring and Logs
+
+### View Logs
+
+View logs from Docker Compose services:
+
+```bash
+# All services
+docker-compose logs -f
+
+# Specific service
+docker-compose logs -f postgres
+
+# Last 100 lines
+docker-compose logs --tail=100 postgres
+```
+
+### Access Application Logs
+
+Spring Boot logs are configured in `application.yml`:
+
+```yaml
+logging:
+  level:
+    ROOT: INFO
+    org.hibernate.SQL: INFO
+    fr.codecake.whatsappclone: INFO
+```
+
+<Tip>
+  For production, consider using a centralized logging solution like ELK Stack (Elasticsearch, Logstash, Kibana) or Grafana Loki.
+</Tip>
+
+## Stopping and Cleaning Up
+
+### Stop services
+
+```bash
+# Stop all services
+docker-compose down
+
+# Stop and remove volumes
+docker-compose down -v
+```
+
+<Warning>
+  Using `docker-compose down -v` will delete all database data. Only use this when you want to completely reset your environment.
+</Warning>
+
+### Clean up Docker resources
+
+```bash
+# Remove unused containers, networks, and images
+docker system prune -a
+
+# Remove volumes
+docker volume prune
+```
+
+## Troubleshooting
+
+### Port Conflicts
+
+If you get port binding errors:
+
+1. Check what's using the port:
+   ```bash
+   lsof -i :5432
+   ```
+
+2. Change the port mapping in `compose.yaml`:
+   ```yaml
+   ports:
+     - 127.0.0.1:5433:5432  # Use port 5433 on host
+   ```
+
+### Container Won't Start
+
+1. Check container logs:
+   ```bash
+   docker-compose logs postgres
+   ```
+
+2. Verify the image was pulled successfully:
+   ```bash
+   docker images | grep postgres
+   ```
+
+3. Try rebuilding:
+   ```bash
+   docker-compose up -d --force-recreate
+   ```
+
+### Database Connection Issues
+
+If the application cannot connect to PostgreSQL:
+
+1. Verify PostgreSQL is healthy:
+   ```bash
+   docker-compose exec postgres pg_isready
+   ```
+
+2. Check network connectivity:
+   ```bash
+   docker-compose exec app ping postgres
+   ```
+
+3. Verify credentials match in both `compose.yaml` and application configuration
